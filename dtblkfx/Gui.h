@@ -57,23 +57,21 @@ struct GuiImages {
   Array<VstGuiRef<CContextRGBA>, 2> slider_bg, slider_knob; // index COARSE or FINE
 };
 
-// DtBlkFix: how the values are drawn: as in the original (outlined text over the images), or in
-// boxes (easier to read)
-enum { GUI_STYLE_ORIGINAL = 0, GUI_STYLE_BOXES = 1 };
-
 // DtBlkFix: text & box colours, light or dark to suit the skin
 struct GuiPalette {
   bool dark;
-  CColor label, value, hover, box, box_line;
+  CColor label, value, hover, box, box_line, link;
 };
 
-// DtBlkFix: the UI size, skin or style was picked from a spectrogram menu, or the effect rows
+// DtBlkFix: the UI size or skin was picked from a spectrogram menu, or the effect rows
 // changed; the editor should be reopened (afterwards, not from inside this call)
 class GuiViewListener {
 public:
-  virtual void guiViewChange(int scale_pct, int skin_idx, int style) = 0;
+  virtual void guiViewChange(int scale_pct, int skin_idx) = 0;
   // DtBlkFix: a program (preset) was picked in the editor's header; load it and tell the host
   virtual void guiProgramChange(int program) = 0;
+  // DtBlkFix: a link was clicked (in the settings page's credits): open it in a browser
+  virtual void guiOpenUrl(const char* /*url*/) {}
   // DtBlkFix: a user preset was loaded into the current program, or the current program saved as
   // one (its name changed): tell the host, and reopen the editor
   virtual void guiPresetLoaded() = 0;
@@ -145,17 +143,33 @@ public:
 };
 
 //-----------------------------------------------------------------------------
-// DtBlkFix: the settings page, in place of the spectrograms while the gear is on: Size, Skin and
-// Style, each a list that applies when picked (the menus go to the Gui, the page draws them)
+// DtBlkFix: the settings page, in place of the spectrograms while the gear is on: Size and Skin,
+// each a list that applies when picked (the menus go to the Gui, the page draws them)
 class SettingsPage : public CViewContainer {
 public:
   SettingsPage();
   void init(Gui* gui, CastCRect rect);
   virtual void draw(CDrawContext* context);
   virtual void drawRect(CDrawContext* context, const CRect& update_rect);
+  virtual CMouseEventResult onMouseDown(CPoint& where, const long& buttons);
+  virtual CMouseEventResult onMouseMoved(CPoint& where, const long& buttons);
+  virtual CMouseEventResult onMouseEntered(CPoint& where, const long& buttons);
+  virtual CMouseEventResult onMouseExited(CPoint& where, const long& buttons);
+  // the page itself is the view under the mouse over a link, so it gets the mouse moves
+  virtual CView* getViewAt(const CPoint& where, bool deep = false) const;
 
   _Ptr<Gui> _gui;
-  VstGuiRef<COptionMenuOwnerDraw> _menu[3]; // size, skin, style
+  VstGuiRef<COptionMenuOwnerDraw> _menu[2]; // size, skin
+
+  // the credits: where each part of the line goes, measured in a context's font (relative to the
+  // page), the links (the names) and the one under the mouse
+  void layoutCredits(CDrawContext* context);
+  int linkAt(const CPoint& local) const; // a point relative to the page
+  void setLinkHover(int link);
+  float _part_x[6], _part_w[6];
+  int _credit_y;
+  CRect _link[3];
+  int _link_hover;
 };
 
 //-----------------------------------------------------------------------------
@@ -225,8 +239,8 @@ public: // DtBlkFix: UI scale and skin
   // set before open(): scale (1.0 = original size), images loaded for that scale, the skin names
   // & scales to offer in the spectrogram menus and who to tell when one is picked
   void setView(float scale, const GuiImages& images, const std::vector<std::string>& skin_names,
-               int skin_idx, int style, const std::vector<int>& scales_pct,
-               GuiViewListener* listener);
+               int skin_idx, const std::vector<int>& scales_pct,
+               GuiViewListener* listener, int size_pct = 0);
 
   // override VSTGUIEditorInterface: frame & offscreen bitmaps are scaled by this
   virtual float getScale() const { return _scale; }
@@ -237,14 +251,12 @@ public: // DtBlkFix: UI scale and skin
 
   GuiImages _images;
   float _scale;
+  int _size_pct;
   std::vector<std::string> _skin_names;
   int _skin_idx;
-  int _style;
   std::vector<int> _scales_pct;
   GuiViewListener* _view_listener;
   GuiPalette _palette;
-
-  bool boxes() const { return _style == GUI_STYLE_BOXES; }
 
   // pick the palette for the skin (from its background)
   void makePalette();
@@ -273,13 +285,20 @@ public: // DtBlkFix: UI scale and skin
   void readUserPresets();
   bool loadUserPreset(int k);
   bool saveUserPreset(const char* name);
+  // a typed name as a preset is saved under (no ':', at most 31 characters, trimmed; empty if
+  // nothing's left), and that preset's file
+  static std::string presetName(const char* typed);
+  static std::string userPresetFile(const std::string& name, bool create_dir);
 
-  // typing a name to save the current program as: an edit box over the preset's name (Enter
-  // saves, Escape or clicking elsewhere cancels; acted on in idle())
+  // typing a name to save the current program as: an edit box over the preset's name (Enter or
+  // the save button, now a check mark, saves, after asking if it'd replace a preset; Escape or
+  // clicking elsewhere cancels; acted on in idle())
   void startNameEdit();
   void endNameEdit();
+  bool confirmReplace();
   void* _name_edit; // HWND
   int _name_edit_result; // 0 typing, 1 save, 2 cancel
+  class ClickAway* _click_away; // over the editor, active while typing: cancels on a click elsewhere
 
 public: // DtBlkFix: only the effects in use get a row, with "+" to add one and "x" to remove one
   // (only with a view listener; otherwise all 8 rows, as in the original)

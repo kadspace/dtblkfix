@@ -2,16 +2,26 @@
 //
 // dtblkfix_bridge_test   (needs the "dtblkfx" folder next to it, as the plugin does)
 //
-// 1. State round trip: settings, programs, renamed program, editor size, skin & style come back,
-//    the state is the same bytes again and renders the same audio.
-// 2. A bare DtBlkFx chunk (as the VST2 version saves) loads with the default size, skin & style.
-// 3. The editor opens at every size in the menu, a size dragged to and the largest, in every skin
-//    & style, at the right size: one row per effect in use plus the "+" row.
-// 4. In both styles, clicking "+" adds a do-nothing filter after the last effect, clicking a
+// 1. State round trip: settings, programs, renamed program, editor size & skin come back, the
+//    state is the same bytes again and renders the same audio. A state saved by 1.0.0 or 1.1.0
+//    (with a style byte) loads too.
+// 2. A bare DtBlkFx chunk (as the VST2 version saves) loads with the default size & skin.
+// 3. The editor opens at every size in the menu, a size dragged to and the largest, in every
+//    skin, at the right size: one row per effect in use plus the "+" row.
+// 4. Clicking "+" adds a do-nothing filter after the last effect, clicking a
 //    row's "x" removes that effect and moves the ones below up, the header's next & previous
 //    buttons load the next & previous presets, and its gear opens & closes the settings page.
 // 5. Saving the current program as a user preset (a name typed in the header) writes its file and
 //    renames the program; next & previous reach it, and loading it brings back every parameter.
+// 6. Drawn at twice its size (a high density display), the editor's "+" and gear report the size
+//    it was opened at, not the size it's drawn at.
+// 7. Picking a preset from the header's list loads it (softwin: the pick comes from the host).
+// 8. The first item of a list can be picked: the first size & skin in the settings (softwin).
+// 9. A click on a spectrogram while its menu is open doesn't open a second menu (softwin).
+// 10. The names in the settings page's credits open their links.
+// 11. Saving with the name box (softwin): its font is the editor's at its size, the save button
+//     (a check mark while typing) saves, a click elsewhere cancels, and a name that's already a
+//     preset asks first: Cancel goes back to typing, Replace it saves.
 
 #define NOMINMAX
 #include <windows.h>
@@ -24,6 +34,10 @@
 
 #include "EngineBridge.h"
 #include "PluginState.h"
+
+#if DTBLKFIX_SOFTWIN
+#  include "softwin_api.h"
+#endif
 
 using namespace dtblkfix;
 
@@ -44,10 +58,76 @@ struct NoListener : public EngineListener {
   void beginEdit(int) override {}
   void endEdit(int) override {}
   void latencyChanged() override {}
-  void viewChangeRequested(int, int, int) override { view_changes++; }
+  void viewChangeRequested(int scale_pct, int skin_idx) override
+  {
+    view_changes++;
+    last_scale = scale_pct;
+    last_skin = skin_idx;
+  }
   void programChangedByEditor() override { program_changes++; }
-  int program_changes = 0, view_changes = 0;
+  void openUrl(const char* u) override { url = u; }
+  int program_changes = 0, view_changes = 0, last_scale = 0, last_skin = -1;
+  std::string url;
 };
+
+#if DTBLKFIX_SOFTWIN
+// a host whose popup menus pick the pick-th enabled item
+struct MenuHost : public softwin::Host {
+  int pick = 0, menus = 0;
+  std::string picked;
+  HWND reclick = NULL; // clicked again while the menu is open, as a host's menu loop can
+  int reclick_x = 0, reclick_y = 0;
+  void invalidate(void*, const softwin::SwRect&) override {}
+  void updateNow(void*) override {}
+  void setCursor(int c) override { cursor = c; }
+  int cursor = 0;
+  softwin::SwPoint rootScreenPos(void*) override { return {0, 0}; }
+  softwin::SwPoint mouseScreenPos() override { return {0, 0}; }
+  unsigned modifiers() override { return 0; }
+  int popupMenu(void*, void* menu, int, int) override
+  {
+    menus++;
+    if (reclick) {
+      HWND frame = reclick;
+      reclick = NULL;
+      LPARAM pos = MAKELPARAM(reclick_x, reclick_y);
+      SendMessage(frame, WM_LBUTTONDOWN, MK_LBUTTON, pos);
+      SendMessage(frame, WM_LBUTTONUP, 0, pos);
+    }
+    int n = softwin::menuItemCount(menu), k = 0;
+    for (int i = 0; i < n; i++) {
+      unsigned flags = softwin::menuItemFlags(menu, i);
+      if (flags & (softwin::kMenuSeparator | softwin::kMenuPopup | softwin::kMenuGrayed |
+                   softwin::kMenuDisabled))
+        continue;
+      if (k++ == pick) {
+        picked = softwin::menuItemText(menu, i);
+        return (int)softwin::menuItemId(menu, i);
+      }
+    }
+    return -1;
+  }
+  void showOverlay(void*, int, int, int, int, const uint32_t*) override {}
+  void hideOverlay(void*) override {}
+  // the edit box: open or not, its font & the text in it (as typed)
+  bool edit_open = false;
+  int edit_font_px = 0;
+  std::string edit_text;
+  void textEditOpen(void*, const softwin::SwRect&, const char* text, int, int font_px) override
+  {
+    edit_open = true;
+    edit_font_px = font_px;
+    edit_text = text;
+  }
+  void textEditClose(void*) override { edit_open = false; }
+  int textEditGet(void*, char* buf, int n) override
+  {
+    snprintf(buf, (size_t)n, "%s", edit_text.c_str());
+    return (int)strlen(buf);
+  }
+  void textEditSet(void*, const char* text) override { edit_text = text; }
+};
+#endif
 
 // optional: switch the editor's skin every 20 buffers while rendering
 struct SkinSwitcher {
@@ -160,7 +240,6 @@ int main()
   ViewSettings view;
   view.scale_pct = 150;
   view.skin = skins.back();
-  view.style = 1;
   std::vector<uint8_t> state = encodeState(a.getChunk(false), view);
 
   Engine b(&listener);
@@ -177,11 +256,28 @@ int main()
   for (int i = 0; names_same && i < a.numPrograms(); i++)
     names_same = a.programName(i) == b.programName(i);
   check(names_same && b.programName(5) == "renamed", "program names come back (incl. renamed)");
-  check(view_b.scale_pct == 150 && view_b.skin == view.skin && view_b.style == 1,
-        "editor size, skin & style come back");
+  check(view_b.scale_pct == 150 && view_b.skin == view.skin, "editor size & skin come back");
   check(encodeState(b.getChunk(false), view_b) == state, "saving again gives the same bytes");
   check(a.latency() == b.latency(), "same latency");
   check(render(a) == render(b), "same audio, bit for bit");
+
+  // a state from 1.0.0 or 1.1.0: trailer version 2, with a style byte after the skin name
+  {
+    std::vector<uint8_t> old_state = a.getChunk(false);
+    std::vector<uint8_t> f = {2, 150, 0, (uint8_t)view.skin.size()};
+    f.insert(f.end(), view.skin.begin(), view.skin.end());
+    f.push_back(1);
+    old_state.insert(old_state.end(), f.begin(), f.end());
+    for (int i = 0; i < 4; i++)
+      old_state.push_back((uint8_t)(f.size() >> (8 * i)));
+    const char magic[4] = {'D', 'B', 'f', 'x'};
+    old_state.insert(old_state.end(), magic, magic + 4);
+    ViewSettings view_old;
+    size_t old_n = decodeState(old_state.data(), old_state.size(), &view_old);
+    check(old_n == a.getChunk(false).size() && view_old.scale_pct == 150 &&
+              view_old.skin == view.skin,
+          "a 1.1.0 state (with a style) loads its size & skin");
+  }
 
   // switching skins (with the editor open, at 200%) doesn't change the audio
   {
@@ -198,22 +294,21 @@ int main()
   std::vector<uint8_t> chunk = a.getChunk(false);
   ViewSettings view_c;
   check(decodeState(chunk.data(), chunk.size(), &view_c) == chunk.size() &&
-            view_c.scale_pct == 100 && view_c.skin == "Original" && view_c.style == 0,
-        "a bare chunk loads with 100%, Original skin and Original style");
+            view_c.scale_pct == 100 && view_c.skin == "Original",
+        "a bare chunk loads with 100% and the Original skin");
 
-  // --- 3. editor at each size, skin & style
+  // --- 3. editor at each size & skin
   check(a.hasEditor(), "editor available");
   // the menu's sizes, a size dragged to and the largest
   std::vector<int> sizes = Engine::scales();
   sizes.push_back(137);
   sizes.push_back(Engine::maxScale());
-  for (int style = 0; style < 2; style++)
   for (int scale : sizes) {
     for (int skin = 0; skin < (int)skins.size(); skin++) {
       int w = 0, h = 0;
       a.editorSize(scale, w, h);
       HWND wnd = (HWND)a.createEditorWindow(w, h);
-      bool opened = a.openEditor(wnd, scale, skin, style);
+      bool opened = a.openEditor(wnd, scale, skin);
       HWND frame = GetWindow(wnd, GW_CHILD);
       RECT r = {0, 0, 0, 0};
       if (frame)
@@ -225,10 +320,9 @@ int main()
       char what[256];
       snprintf(what,
                sizeof(what),
-               "editor at %d%%, %s skin, %s style: %dx%d",
+               "editor at %d%%, %s skin: %dx%d",
                scale,
                skins[skin].c_str(),
-               style ? "boxes" : "original",
                (int)r.right,
                (int)r.bottom);
       check(opened && r.right == w && r.bottom == h &&
@@ -247,7 +341,7 @@ int main()
     for (int i = 0; i < (int)skins.size(); i++)
       if (skins[i] == "Dark")
         dark = i;
-    a.openEditor(wnd, 150, dark, 1);
+    a.openEditor(wnd, 150, dark);
     uint32_t background = 0, label = 0;
     bool colours = a.editorColours(background, label);
     Engine::setEditorWindowCorner(wnd, w, h, 21, 21);
@@ -264,9 +358,8 @@ int main()
     check(colours && label != background && lum < 3 * 128, "grip colours from the Dark skin");
   }
 
-  // --- 4. "+" and "x", in both styles
-  for (int style = 0; style < 2; style++) {
-    printf("   %s style\n", style ? "boxes" : "original");
+  // --- 4. "+" and "x"
+  {
     Engine e(&listener);
     e.setProgram(33); // Vocode
     std::vector<int> before = usedFx(e);
@@ -277,7 +370,7 @@ int main()
     int w = 0, h = 0;
     e.editorSize(100, w, h);
     HWND wnd = (HWND)e.createEditorWindow(w, h);
-    e.openEditor(wnd, 100, 0, style);
+    e.openEditor(wnd, 100, 0);
     HWND frame = GetWindow(wnd, GW_CHILD);
     check(h == editorHeight(e), "editor: one row per effect in use and a + row");
 
@@ -292,7 +385,7 @@ int main()
 
     // the wrapper reopens the editor after a change
     e.closeEditor();
-    e.openEditor(wnd, 100, 0, style);
+    e.openEditor(wnd, 100, 0);
     frame = GetWindow(wnd, GW_CHILD);
     RECT r;
     GetClientRect(frame, &r);
@@ -325,7 +418,7 @@ int main()
     click(frame, 396, 11);
     bool asked = listener.view_changes == views + 1;
     e.closeEditor();
-    e.openEditor(wnd, 100, 0, style);
+    e.openEditor(wnd, 100, 0);
     frame = GetWindow(wnd, GW_CHILD);
     for (int i = 0; i < 5; i++)
       e.idleEditor();
@@ -333,7 +426,7 @@ int main()
     GetClientRect(frame, &pr);
     click(frame, 396, 11);
     e.closeEditor();
-    e.openEditor(wnd, 100, 0, style);
+    e.openEditor(wnd, 100, 0);
     frame = GetWindow(wnd, GW_CHILD);
     e.idleEditor();
     check(asked && listener.view_changes == views + 2 && pr.bottom == editorHeight(e),
@@ -355,7 +448,7 @@ int main()
     int w = 0, h = 0;
     e.editorSize(100, w, h);
     HWND wnd = (HWND)e.createEditorWindow(w, h);
-    e.openEditor(wnd, 100, 0, 0);
+    e.openEditor(wnd, 100, 0);
     HWND frame = GetWindow(wnd, GW_CHILD);
 
     // save: a name box over the preset's name; Enter saves (':' isn't allowed in a name)
@@ -381,7 +474,7 @@ int main()
     // the wrapper reopens the editor; change something, then go to the factory preset before the
     // user preset and back to the user preset
     e.closeEditor();
-    e.openEditor(wnd, 100, 0, 0);
+    e.openEditor(wnd, 100, 0);
     frame = GetWindow(wnd, GW_CHILD);
     e.setParam(0, 0.75f);
     click(frame, 235, 11); // previous: the last factory preset
@@ -396,12 +489,245 @@ int main()
 
     // the user preset is in the list after a reopen (read from its folder)
     e.closeEditor();
-    e.openEditor(wnd, 100, 0, 0);
+    e.openEditor(wnd, 100, 0);
     e.idleEditor();
     e.closeEditor();
     DestroyWindow(wnd);
     DeleteFileA(file.c_str());
   }
+
+  // --- 6. drawn at 200% for a display at twice the density, opened at 100%
+  {
+    NoListener vl;
+    Engine e(&vl);
+    e.setProgram(33);
+    int n_fx = (int)usedFx(e).size();
+    int w = 0, h = 0;
+    e.editorSize(200, w, h);
+    HWND wnd = (HWND)e.createEditorWindow(w, h);
+    e.openEditor(wnd, 200, 0, 100);
+    HWND frame = GetWindow(wnd, GW_CHILD);
+    click(frame, 2 * 205, 2 * (237 + 24 * n_fx + 12));
+    check(vl.view_changes == 1 && vl.last_scale == 100, "high density: + reports 100%");
+    e.closeEditor();
+    e.openEditor(wnd, 200, 0, 100);
+    frame = GetWindow(wnd, GW_CHILD);
+    click(frame, 2 * 396, 2 * 11);
+    check(vl.view_changes == 2 && vl.last_scale == 100, "high density: the gear reports 100%");
+    e.closeEditor();
+    DestroyWindow(wnd);
+  }
+
+  // "+" until every effect slot is in use, the editor reopened each time as the plugin does (at
+  // 200% for a display at twice the density)
+  for (int scale : {100, 200, 300}) {
+    NoListener al;
+    Engine e(&al);
+    e.setProgram(0);
+    int w = 0, h = 0;
+    e.editorSize(scale, w, h);
+    HWND wnd = (HWND)e.createEditorWindow(w, h);
+    e.openEditor(wnd, scale, 0, 100);
+    for (int i = 0; i < 12; i++) {
+      int n_fx = (int)usedFx(e).size();
+      HWND frame = GetWindow(wnd, GW_CHILD);
+      click(frame, scale * 205 / 100, scale * (237 + 24 * n_fx + 12) / 100);
+      for (int j = 0; j < 3; j++)
+        e.idleEditor();
+      e.closeEditor();
+      DestroyWindow(wnd);
+      e.editorSize(scale, w, h);
+      wnd = (HWND)e.createEditorWindow(w, h);
+      e.openEditor(wnd, scale, 0, 100);
+      for (int j = 0; j < 3; j++)
+        e.idleEditor();
+    }
+    char what[128];
+    snprintf(what, sizeof(what), "+ until every slot is in use, at %d%%", scale);
+    check(usedFx(e).size() == 8, what);
+    e.closeEditor();
+    DestroyWindow(wnd);
+  }
+
+#if DTBLKFIX_SOFTWIN
+  // --- 7. a preset picked from the header's list
+  {
+    MenuHost mh;
+    mh.pick = 5;
+    softwin::setHost(&mh);
+    NoListener pl;
+    Engine e(&pl);
+    e.setProgram(33);
+    int w = 0, h = 0;
+    e.editorSize(100, w, h);
+    HWND wnd = (HWND)e.createEditorWindow(w, h);
+    e.openEditor(wnd, 100, 0);
+    HWND frame = GetWindow(wnd, GW_CHILD);
+    click(frame, 120, 11);
+    e.idleEditor();
+    check(!mh.picked.empty() && e.getProgram() != 33 && e.programName(e.getProgram()) == mh.picked &&
+              pl.program_changes == 1,
+          "preset list: the preset picked is loaded");
+    e.closeEditor();
+    DestroyWindow(wnd);
+    softwin::setHost(nullptr);
+  }
+
+  // --- 8. the first item of the settings' lists: 100% & the Original skin
+  {
+    MenuHost mh;
+    mh.pick = 0;
+    softwin::setHost(&mh);
+    NoListener fl;
+    Engine e(&fl);
+    e.setProgram(33);
+    int w = 0, h = 0;
+    e.editorSize(125, w, h);
+    HWND wnd = (HWND)e.createEditorWindow(w, h);
+    e.openEditor(wnd, 125, 1);
+    HWND frame = GetWindow(wnd, GW_CHILD);
+    click(frame, 125 * 396 / 100, 125 * 11 / 100); // the gear: the settings page
+    e.closeEditor();
+    e.openEditor(wnd, 125, 1);
+    frame = GetWindow(wnd, GW_CHILD);
+    click(frame, 125 * 230 / 100, 125 * (46 + 68 + 10) / 100); // Size
+    bool size_ok = fl.last_scale == 100 && fl.last_skin == 1;
+    e.closeEditor();
+    e.openEditor(wnd, 125, 1);
+    frame = GetWindow(wnd, GW_CHILD);
+    click(frame, 125 * 230 / 100, 125 * (46 + 68 + 34 + 10) / 100); // Skin
+    check(size_ok && fl.last_skin == 0 && fl.view_changes == 3,
+          "settings: the first size (100%) and the first skin (Original) can be picked");
+    e.closeEditor();
+    DestroyWindow(wnd);
+    softwin::setHost(nullptr);
+  }
+
+  // --- 10. the credits' links
+  {
+    MenuHost ch;
+    softwin::setHost(&ch);
+    NoListener cl;
+    Engine e(&cl);
+    int w = 0, h = 0;
+    e.editorSize(100, w, h);
+    HWND wnd = (HWND)e.createEditorWindow(w, h);
+    e.openEditor(wnd, 100, 0);
+    click(GetWindow(wnd, GW_CHILD), 396, 11); // the gear
+    e.closeEditor();
+    e.openEditor(wnd, 100, 0);
+    HWND frame = GetWindow(wnd, GW_CHILD);
+    for (int i = 0; i < 3; i++)
+      e.idleEditor();
+    SendMessage(frame, WM_MOUSEMOVE, 0, MAKELPARAM(230, 222)); // over Dan Smith
+    bool hand = ch.cursor == softwin::kCursorHand;
+    SendMessage(frame, WM_MOUSEMOVE, 0, MAKELPARAM(230, 200)); // off it
+    check(hand && ch.cursor != softwin::kCursorHand, "credits: the cursor is a hand over a link");
+    click(frame, 115, 222); // Darrell Tam
+    std::string darrell = cl.url;
+    click(frame, 230, 222); // Dan Smith
+    std::string dan = cl.url;
+    click(frame, 350, 222); // kadspace
+    check(darrell.find("kvraudio.com/product/dtblkfx") != std::string::npos,
+          "credits: Darrell Tam opens the original's page");
+    check(dan.find("github.com/dozius/") != std::string::npos, "credits: Dan Smith opens the x64 port's source");
+    check(cl.url.find("soundcloud.com/") != std::string::npos, "credits: kadspace opens the SoundCloud");
+    click(GetWindow(wnd, GW_CHILD), 396, 11);
+    e.closeEditor();
+    DestroyWindow(wnd);
+    softwin::setHost(nullptr);
+  }
+
+  // --- 11. saving with the name box
+  {
+    MenuHost sh;
+    softwin::setHost(&sh);
+    NoListener pl;
+    Engine e(&pl);
+    e.setProgram(33);
+    int w = 0, h = 0;
+    e.editorSize(200, w, h);
+    HWND wnd = (HWND)e.createEditorWindow(w, h);
+    e.openEditor(wnd, 200, 0, 100);
+    HWND frame = GetWindow(wnd, GW_CHILD);
+    std::string saved = preset_dir + "\\Test check.txt", away = preset_dir + "\\Test away.txt";
+
+    click(frame, 2 * 277, 2 * 11); // save: the name box
+    check(sh.edit_open && sh.edit_font_px == 22, "save: the name box's font is the editor's (22 px at 200%)");
+    sh.edit_text = "Test check";
+    click(frame, 2 * 277, 2 * 11); // the check mark
+    e.idleEditor();
+    FILE* f = fopen(saved.c_str(), "rb");
+    if (f)
+      fclose(f);
+    check(f != NULL && pl.program_changes == 1 && FindWindowExA(frame, NULL, "EDIT", NULL) == NULL,
+          "save: the check mark saves the name typed");
+
+    e.closeEditor();
+    e.openEditor(wnd, 200, 0, 100);
+    frame = GetWindow(wnd, GW_CHILD);
+    click(frame, 2 * 277, 2 * 11);
+    sh.edit_text = "Test away";
+    // a click on the spectrograms, the editor idling before the button comes up (as it does in a
+    // host)
+    LPARAM away_pos = MAKELPARAM(2 * 200, 2 * 120);
+    SendMessage(frame, WM_MOUSEMOVE, 0, away_pos);
+    SendMessage(frame, WM_LBUTTONDOWN, MK_LBUTTON, away_pos);
+    e.idleEditor();
+    SendMessage(frame, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(2 * 201, 2 * 121));
+    SendMessage(frame, WM_LBUTTONUP, 0, away_pos);
+    SendMessage(frame, WM_MOUSEMOVE, 0, MAKELPARAM(2 * 202, 2 * 122));
+    e.idleEditor();
+    f = fopen(away.c_str(), "rb");
+    if (f)
+      fclose(f);
+    check(f == NULL && pl.program_changes == 1 && FindWindowExA(frame, NULL, "EDIT", NULL) == NULL,
+          "save: a click elsewhere cancels");
+
+    click(frame, 2 * 277, 2 * 11);
+    sh.edit_text = "Test check";
+    sh.pick = 1; // Cancel
+    click(frame, 2 * 277, 2 * 11);
+    e.idleEditor();
+    bool asked = sh.menus == 1 && pl.program_changes == 1 && FindWindowExA(frame, NULL, "EDIT", NULL) != NULL &&
+                 sh.edit_open && sh.edit_text == "Test check";
+    check(asked, "save: a name that's already a preset asks; Cancel goes back to the name");
+    sh.pick = 0; // Replace it
+    click(frame, 2 * 277, 2 * 11);
+    e.idleEditor();
+    check(sh.menus == 2 && pl.program_changes == 2 && FindWindowExA(frame, NULL, "EDIT", NULL) == NULL,
+          "save: Replace it saves over it");
+
+    e.closeEditor();
+    DestroyWindow(wnd);
+    DeleteFileA(saved.c_str());
+    softwin::setHost(nullptr);
+  }
+
+  // --- 9. a spectrogram's menu, clicked again while it's open: no second menu
+  {
+    MenuHost mh;
+    mh.pick = 1;
+    softwin::setHost(&mh);
+    NoListener sl;
+    Engine e(&sl);
+    e.setProgram(33);
+    int w = 0, h = 0;
+    e.editorSize(100, w, h);
+    HWND wnd = (HWND)e.createEditorWindow(w, h);
+    e.openEditor(wnd, 100, 0);
+    HWND frame = GetWindow(wnd, GW_CHILD);
+    mh.reclick = frame;
+    mh.reclick_x = 350;
+    mh.reclick_y = 60;
+    click(frame, 350, 60);
+    e.idleEditor();
+    check(mh.menus == 1 && !mh.picked.empty(), "spectrogram menu: a click while it's open opens no other");
+    e.closeEditor();
+    DestroyWindow(wnd);
+    softwin::setHost(nullptr);
+  }
+#endif
 
   printf("%s\n", g_failed ? "FAILED" : "all passed");
   return g_failed ? 1 : 0;

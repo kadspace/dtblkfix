@@ -49,7 +49,7 @@ General Public License for more details.
 using namespace std;
 using namespace VSTGUI;
 
-enum { SGRAM_MENU_ID = 1000, SIZE_MENU_ID = 1010, SKIN_MENU_ID = 1020, STYLE_MENU_ID = 1030 };
+enum { SGRAM_MENU_ID = 1000, SIZE_MENU_ID = 1010, SKIN_MENU_ID = 1020 };
 
 //-------------------------------------------------------------------------------------------------
 Array<const char*, 7> g_sgram_menu_strings = {"Input L+R",
@@ -143,13 +143,14 @@ Gui::Gui(AudioEffect* effect)
     _images.slider_knob[i] = DtPopupHSlider::Images::g_knob[i];
   }
   _scale = 1.0f;
+  _size_pct = 100;
   _skin_idx = 0;
-  _style = GUI_STYLE_ORIGINAL;
   _view_listener = NULL;
   _settings_open = false;
   _user_preset = -1;
   _name_edit = NULL;
   _name_edit_result = 0;
+  _click_away = NULL;
   _relayout_requested = false;
 
   /*AEffGUIEditor*/ frame = 0;
@@ -174,15 +175,16 @@ Gui::Gui(AudioEffect* effect)
 
 //-------------------------------------------------------------------------------------------------
 void Gui::setView(float scale, const GuiImages& images, const std::vector<std::string>& skin_names,
-                  int skin_idx, int style, const std::vector<int>& scales_pct,
-                  GuiViewListener* listener)
-// DtBlkFix: UI scale, skin & style, call while closed
+                  int skin_idx, const std::vector<int>& scales_pct,
+                  GuiViewListener* listener, int size_pct)
+// DtBlkFix: UI scale & skin, call while closed; size_pct is the size shown & reported,
+// when the images are drawn at a different scale (e.g. for a high density display)
 {
   _scale = scale;
+  _size_pct = size_pct > 0 ? size_pct : RndToInt(scale * 100.0f);
   _images = images;
   _skin_names = skin_names;
   _skin_idx = skin_idx;
-  _style = style == GUI_STYLE_BOXES ? GUI_STYLE_BOXES : GUI_STYLE_ORIGINAL;
   _scales_pct = scales_pct;
   _view_listener = listener;
 }
@@ -199,6 +201,7 @@ void Gui::makePalette()
     _palette.hover = CColorRGB(255, 128, 128);
     _palette.box = CColorRGB(20, 23, 32);
     _palette.box_line = CColorRGB(74, 80, 104);
+    _palette.link = CColorRGB(120, 170, 255);
   }
   else {
     _palette.label = CColorRGB(112, 112, 124);
@@ -206,6 +209,7 @@ void Gui::makePalette()
     _palette.hover = CColorRGB(200, 40, 60);
     _palette.box = CColorRGB(252, 252, 254);
     _palette.box_line = CColorRGB(186, 188, 202);
+    _palette.link = CColorRGB(30, 100, 210);
   }
 }
 
@@ -299,12 +303,9 @@ bool Gui::loadUserPreset(int k)
 }
 
 //-------------------------------------------------------------------------------------------------
-bool Gui::saveUserPreset(const char* name_in)
-// the current program, as a user preset of this name (replacing one of the same name), which also
-// becomes the current program's name
+std::string Gui::presetName(const char* typed)
 {
-  // a name of up to 31 characters, without ':' (it ends the name in the file)
-  std::string name = name_in;
+  std::string name = typed;
   for (size_t i = 0; i < name.size(); i++)
     if (name[i] == ':' || (unsigned char)name[i] < ' ')
       name[i] = '-';
@@ -314,18 +315,34 @@ bool Gui::saveUserPreset(const char* name_in)
     name.erase(0, 1);
   if (name.size() > 31)
     name.resize(31);
-  if (name.empty())
-    return false;
+  return name;
+}
 
-  // the file is named after it, with characters Windows won't take in a file name replaced
-  std::string dir = userPresetDir(true);
+//-------------------------------------------------------------------------------------------------
+std::string Gui::userPresetFile(const std::string& name, bool create_dir)
+// named after the preset, with characters Windows won't take in a file name replaced
+{
+  std::string dir = userPresetDir(create_dir);
   if (dir.empty())
-    return false;
+    return "";
   std::string file_name = name;
   for (size_t i = 0; i < file_name.size(); i++)
     if (strchr("\\/:*?\"<>|", file_name[i]))
       file_name[i] = '_';
-  std::string file = dir + "\\" + file_name + ".txt";
+  return dir + "\\" + file_name + ".txt";
+}
+
+//-------------------------------------------------------------------------------------------------
+bool Gui::saveUserPreset(const char* name_in)
+// the current program, as a user preset of this name (replacing one of the same name), which also
+// becomes the current program's name
+{
+  std::string name = presetName(name_in);
+  if (name.empty())
+    return false;
+  std::string file = userPresetFile(name, true);
+  if (file.empty())
+    return false;
 
   FILE* f = fopen(file.c_str(), "wb");
   if (!f)
@@ -381,6 +398,37 @@ static LRESULT CALLBACK NameEditProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 //-------------------------------------------------------------------------------------------------
+// DtBlkFix: over the whole editor while a name is typed, but for the save button (which saves):
+// a click anywhere else cancels. It's there for as long as the editor is open (the frame may still
+// point to it after a click, until the button comes up) and only reacts to the mouse while active.
+class ClickAway : public CView {
+public:
+  ClickAway(Gui* gui, const CRect& size, const CRect& save)
+      : CView(size)
+      , _gui(gui)
+      , _save(save)
+  {
+    setActive(false);
+  }
+  void setActive(bool active) { setMouseableArea(active ? size : CRect(0, 0, 0, 0)); }
+  virtual bool hitTest(const CPoint& where, const long buttons)
+  {
+    return !where.isInside(_save) && CView::hitTest(where, buttons);
+  }
+  virtual CMouseEventResult onMouseDown(CPoint& where, const long& buttons)
+  {
+    if (!_gui->_name_edit_result)
+      _gui->_name_edit_result = 2;
+    return kMouseEventHandled;
+  }
+  virtual void draw(CDrawContext* context) { setDirty(false); }
+
+private:
+  Gui* _gui;
+  CRect _save;
+};
+
+//-------------------------------------------------------------------------------------------------
 void Gui::startNameEdit()
 {
   if (_name_edit || !frame || !_header)
@@ -411,9 +459,38 @@ void Gui::startNameEdit()
   SetWindowLongPtrA(edit, GWLP_WNDPROC, (LONG_PTR)NameEditProc);
   _name_edit_result = 0;
   _name_edit = edit;
+  if (_click_away)
+    _click_away->setActive(true);
   SetFocus(edit);
   if (_header)
     _header->invalid(); // all of it: the number, name and buttons
+}
+
+//-------------------------------------------------------------------------------------------------
+bool Gui::confirmReplace()
+// true to go ahead with saving the name typed: it's not a preset yet, or the user says replace it
+{
+  char typed[256] = {0};
+  GetWindowTextA((HWND)_name_edit, typed, sizeof(typed));
+  std::string name = presetName(typed);
+  std::string file = name.empty() ? "" : userPresetFile(name, false);
+  FILE* f = file.empty() ? NULL : fopen(file.c_str(), "rb");
+  if (!f)
+    return true;
+  fclose(f);
+
+  std::string title = "\"" + name + "\" is already a preset";
+  HMENU menu = CreatePopupMenu();
+  AppendMenuA(menu, MF_STRING | MF_GRAYED, 3, title.c_str());
+  AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
+  AppendMenuA(menu, MF_STRING, 1, "Replace it");
+  AppendMenuA(menu, MF_STRING, 2, "Cancel");
+  RECT r;
+  GetWindowRect((HWND)_name_edit, &r);
+  int pick = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom, 0,
+                                 (HWND)frame->getSystemWindow(), NULL);
+  DestroyMenu(menu);
+  return pick == 1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -427,6 +504,8 @@ void Gui::endNameEdit()
   int result = _name_edit_result;
   _name_edit = NULL;
   _name_edit_result = 0;
+  if (_click_away)
+    _click_away->setActive(false);
   SetWindowLongPtrA(edit, GWLP_WNDPROC, (LONG_PTR)GetPropA(edit, "DtBlkFixBase"));
   HFONT font = (HFONT)GetPropA(edit, "DtBlkFixFont");
   RemovePropA(edit, "DtBlkFixBase");
@@ -658,6 +737,14 @@ bool Gui::open(void* system_window)
     _settings_page->init(this, sgram_area);
   }
 
+  // on top of everything, for typing a preset's name
+  if (_header) {
+    _click_away = new ClickAway(this, CRect(0, 0, rect.right, rect.bottom),
+                                Offset(TopLeft(_header), CastCRect(_header->_save)));
+    frame->addView(_click_away);
+    _click_away->setActive(false);
+  }
+
   _ok = true;
 
   // load params from the effect
@@ -823,6 +910,7 @@ void Gui::close()
     _name_edit_result = 2;
     endNameEdit();
   }
+  _click_away = NULL; // goes with the frame
 
   _ok = false;
 
@@ -861,7 +949,12 @@ void Gui::idle()
   if (!_ok)
     return;
 
-  // DtBlkFix: a name typed to save as (Enter), or cancelled
+  // DtBlkFix: a name typed to save as (Enter or the check mark), unless it would replace a preset
+  // and that's not wanted (back to typing), or cancelled
+  if (_name_edit && _name_edit_result == 1 && !confirmReplace()) {
+    _name_edit_result = 0;
+    SetFocus((HWND)_name_edit);
+  }
   if (_name_edit && _name_edit_result)
     endNameEdit();
 
@@ -919,19 +1012,16 @@ void Gui::valueChanged(CControl* ctrl)
   if (!_ok)
     return;
 
-  // DtBlkFix: UI size, skin & style, the listener reopens us
-  if (_view_listener && (ctrl->getTag() == SIZE_MENU_ID || ctrl->getTag() == SKIN_MENU_ID ||
-                         ctrl->getTag() == STYLE_MENU_ID)) {
+  // DtBlkFix: UI size & skin, the listener reopens us
+  if (_view_listener && (ctrl->getTag() == SIZE_MENU_ID || ctrl->getTag() == SKIN_MENU_ID)) {
     int sel = (int)ctrl->getValue();
-    int scale_pct = RndToInt(_scale * 100.0f);
-    int skin_idx = _skin_idx, style = _style;
+    int scale_pct = _size_pct;
+    int skin_idx = _skin_idx;
     if (ctrl->getTag() == SIZE_MENU_ID && idx_within(sel, _scales_pct))
       scale_pct = _scales_pct[sel];
     if (ctrl->getTag() == SKIN_MENU_ID && idx_within(sel, _skin_names))
       skin_idx = sel;
-    if (ctrl->getTag() == STYLE_MENU_ID && (sel == GUI_STYLE_ORIGINAL || sel == GUI_STYLE_BOXES))
-      style = sel;
-    _view_listener->guiViewChange(scale_pct, skin_idx, style);
+    _view_listener->guiViewChange(scale_pct, skin_idx);
     return;
   }
 
@@ -995,7 +1085,7 @@ void Gui::requestRelayout()
 {
   _relayout_requested = true;
   if (_view_listener)
-    _view_listener->guiViewChange(RndToInt(_scale * 100.0f), _skin_idx, _style);
+    _view_listener->guiViewChange(_size_pct, _skin_idx);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1110,23 +1200,11 @@ void FxAddRow::drawRect(CDrawContext* context, const CRect& update_rect)
                              /*alpha*/ 255,
                              /*use src alpha*/ false);
 
-  if (_gui->boxes()) {
-    // a "+" button like the value boxes
-    const GuiPalette& pal = _gui->_palette;
-    int cx = getWidth() / 2;
-    CRect r(cx - 24, 4, cx + 24, getHeight() - 4);
-    DrawBox(temp_bm, r, pal.box, _hover ? pal.hover : pal.box_line);
-    temp_bm->setFont(kNormalFont, /*sz*/ 15, kBoldFace);
-    temp_bm->setFontColor(_hover ? pal.hover : pal.value);
-    temp_bm->drawString("+", r, /*opaque*/ 0, kCenterText);
-  }
-  else {
-    // a big "+" in the outlined text style of the rest of the editor
-    temp_bm->setFont(kNormalFont, /*sz*/ 20, kBoldFace);
-    temp_bm->setFillColor(CColorRGB(0, 0, 0));
-    temp_bm->setFontColor(_hover ? CColorRGB(0xff, 0x80, 0x80) : CColorRGB(0xff, 0xff, 0xff));
-    OutlineDrawString(temp_bm, MoveToOrigin(this), "+", kCenterText);
-  }
+  // a big "+" in the outlined text style of the rest of the editor
+  temp_bm->setFont(kNormalFont, /*sz*/ 20, kBoldFace);
+  temp_bm->setFillColor(CColorRGB(0, 0, 0));
+  temp_bm->setFontColor(_hover ? CColorRGB(0xff, 0x80, 0x80) : CColorRGB(0xff, 0xff, 0xff));
+  OutlineDrawString(temp_bm, MoveToOrigin(this), "+", kCenterText);
 
   CViewDrawContext dc(this);
   temp_bm->blend(&dc, /*dst rect*/ this, /*src point*/ CPoint(0, 0), 255, /*src alpha*/ false);
@@ -1171,18 +1249,122 @@ static const int HEAD_GEAR_W = 20;
 //-------------------------------------------------------------------------------------------------
 
 // rows of the page (view units, relative to it): label at the left, the value's box beside it
-static const int PAGE_ROW_Y0 = 40, PAGE_ROW_DY = 34, PAGE_ROW_H = 20;
+static const int PAGE_ROWS = 2, PAGE_ROW_DY = 34, PAGE_ROW_H = 20;
 static const int PAGE_LABEL_X = 110, PAGE_BOX_X0 = 160, PAGE_BOX_X1 = 300;
+// the credits: one line at the bottom
+static const int PAGE_CREDIT_BOTTOM = 8, PAGE_CREDIT_H = 14;
 
-static CRect PageBox(int row)
+static CRect PageBox(int row, int page_h)
+// the rows centred in the page
 {
-  int y = PAGE_ROW_Y0 + row * PAGE_ROW_DY;
+  int y = (page_h - (PAGE_ROWS - 1) * PAGE_ROW_DY - PAGE_ROW_H) / 2 + row * PAGE_ROW_DY;
   return CRect(PAGE_BOX_X0, y, PAGE_BOX_X1, y + PAGE_ROW_H);
 }
+
+// the credits; the names link to the original's page, the x64 port's source and the refresh's
+// author
+struct CreditPart {
+  const char* str;
+  int link; // -1 for plain text
+};
+static const CreditPart g_credits[] = {
+    {"DtBlkFx by ", -1},      {"Darrell Tam", 0}, {" \xb7 x64 port by ", -1},
+    {"Dan Smith", 1},         {" \xb7 refreshed by ", -1}, {"kadspace", 2}};
+static const int CREDIT_PARTS = sizeof(g_credits) / sizeof(g_credits[0]);
+static const char* g_credit_url[3] = {"https://www.kvraudio.com/product/dtblkfx_by_darrell_tam",
+                                      "https://github.com/dozius/DtBlkFx",
+                                      "https://soundcloud.com/kadspace"};
 
 SettingsPage::SettingsPage()
     : CViewContainer(CRect(), /*frame*/ NULL, /*background*/ NULL)
 {
+  _link_hover = -1;
+  for (int i = 0; i < 3; i++)
+    _link[i] = CRect(0, 0, 0, 0);
+}
+
+void SettingsPage::layoutCredits(CDrawContext* context)
+{
+  context->setFont(kNormalFont, /*sz*/ 10, kNormalFace);
+  float total = 0.0f;
+  for (int i = 0; i < CREDIT_PARTS; i++) {
+    _part_w[i] = (float)StringWidth(context, g_credits[i].str);
+    total += _part_w[i];
+  }
+  _credit_y = getHeight() - PAGE_CREDIT_BOTTOM - PAGE_CREDIT_H;
+  float x = ((float)getWidth() - total) * 0.5f;
+  for (int i = 0; i < CREDIT_PARTS; i++) {
+    _part_x[i] = x;
+    if (g_credits[i].link >= 0)
+      _link[g_credits[i].link] =
+          CRect(RndToInt(x), _credit_y, RndToInt(x + _part_w[i]), _credit_y + PAGE_CREDIT_H);
+    x += _part_w[i];
+  }
+}
+
+int SettingsPage::linkAt(const CPoint& local) const
+{
+  for (int i = 0; i < 3; i++)
+    if (local.isInside(_link[i]))
+      return i;
+  return -1;
+}
+
+void SettingsPage::setLinkHover(int link)
+{
+  if (link == _link_hover)
+    return;
+  _link_hover = link;
+  if (getFrame())
+    getFrame()->setCursor(link >= 0 ? kCursorHand : kCursorDefault);
+  invalid();
+}
+
+CView* SettingsPage::getViewAt(const CPoint& where, bool deep) const
+// where: in our parent's coordinates
+{
+  CPoint local = where;
+  local.offset(-size.left, -size.top);
+  if (linkAt(local) >= 0)
+    return (CView*)this;
+  return CViewContainer::getViewAt(where, deep);
+}
+
+CMouseEventResult SettingsPage::onMouseDown(CPoint& where, const long& buttons)
+// where: in our parent's coordinates
+{
+  CPoint local = where;
+  local.offset(-size.left, -size.top);
+  int i = linkAt(local);
+  if (i >= 0 && (buttons & kLButton)) {
+    if (_gui->_view_listener)
+      _gui->_view_listener->guiOpenUrl(g_credit_url[i]);
+    return kMouseEventHandled;
+  }
+  return CViewContainer::onMouseDown(where, buttons);
+}
+
+CMouseEventResult SettingsPage::onMouseMoved(CPoint& where, const long& buttons)
+// where: relative to us when the frame sends it for the view under the mouse, in our parent's
+// coordinates when it's for a drag that started on one of our menus
+{
+  if (buttons & (kLButton | kRButton | kMButton))
+    return CViewContainer::onMouseMoved(where, buttons);
+  setLinkHover(linkAt(where));
+  return kMouseEventHandled;
+}
+
+CMouseEventResult SettingsPage::onMouseEntered(CPoint& where, const long& buttons)
+// where: relative to us
+{
+  setLinkHover(linkAt(where));
+  return CViewContainer::onMouseEntered(where, buttons);
+}
+
+CMouseEventResult SettingsPage::onMouseExited(CPoint& where, const long& buttons)
+{
+  setLinkHover(-1);
+  return CViewContainer::onMouseExited(where, buttons);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1192,14 +1374,14 @@ void SettingsPage::init(Gui* gui, CastCRect rect)
   /*CView::*/ mouseableArea = rect;
   _gui = gui;
   CharArray<32> str;
-  static const long tags[3] = {SIZE_MENU_ID, SKIN_MENU_ID, STYLE_MENU_ID};
-  for (int i = 0; i < 3; i++) {
+  static const long tags[2] = {SIZE_MENU_ID, SKIN_MENU_ID};
+  for (int i = 0; i < 2; i++) {
     _menu[i].New();
-    _menu[i]->setSize(PageBox(i));
+    _menu[i]->setSize(PageBox(i, getHeight()));
     _menu[i]->setTag(tags[i]);
     _menu[i]->setListener(_gui); // Gui::valueChanged applies it
   }
-  int scale_pct = RndToInt(_gui->_scale * 100.0f), curr = -1;
+  int scale_pct = _gui->_size_pct, curr = -1;
   for (int j = 0; j < (int)_gui->_scales_pct.size(); j++) {
     str << _gui->_scales_pct[j] << "%";
     _menu[0]->addEntry(str, j);
@@ -1210,11 +1392,9 @@ void SettingsPage::init(Gui* gui, CastCRect rect)
   for (int j = 0; j < (int)_gui->_skin_names.size(); j++)
     _menu[1]->addEntry(_gui->_skin_names[j].c_str(), j);
   _menu[1]->setCurrent(_gui->_skin_idx);
-  _menu[2]->addEntry("Original", GUI_STYLE_ORIGINAL);
-  _menu[2]->addEntry("Boxes", GUI_STYLE_BOXES);
-  _menu[2]->setCurrent(_gui->_style);
-  for (int i = 0; i < 3; i++)
+  for (int i = 0; i < 2; i++)
     AddView(_menu[i], this);
+  layoutCredits(&_gui->_temp_bm);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1239,28 +1419,41 @@ void SettingsPage::drawRect(CDrawContext* context, const CRect& update_rect_)
   for (int y = 0; y < h; y += 5)
     bg->blend(context, Offset(o, CRect(0, y, w, std::min(y + 5, h))), CPoint(0, 21), 255, false);
 
-  const char* labels[3] = {"Size", "Skin", "Style"};
+  const char* labels[2] = {"Size", "Skin"};
   CharArray<32> value;
-  for (int i = 0; i < 3; i++) {
-    CRect r = Offset(o, PageBox(i));
+  for (int i = 0; i < 2; i++) {
+    CRect r = Offset(o, PageBox(i, h));
     bool hot = _menu[i]->getState() != _menu[i]->INACTIVE;
     context->setFont(kNormalFont, /*sz*/ 11, kNormalFace);
     context->setFontColor(pal.label);
     context->drawString(labels[i], CRect(o.x + PAGE_LABEL_X, r.top, r.left - 6, r.bottom), 0, kLeftText);
     DrawBox(context, r, pal.box, hot ? pal.hover : pal.box_line);
     if (i == 0)
-      value << RndToInt(_gui->_scale * 100.0f) << "%";
-    else if (i == 1)
+      value << _gui->_size_pct << "%";
+    else
       value << (idx_within(_gui->_skin_idx, _gui->_skin_names)
                     ? _gui->_skin_names[_gui->_skin_idx].c_str()
                     : "");
-    else
-      value << (_gui->boxes() ? "Boxes" : "Original");
     context->setFont(kNormalFont, /*sz*/ 11, kBoldFace);
     context->setFontColor(hot ? pal.hover : pal.value);
     context->drawString(value, CRect(r.left + 8, r.top, r.right - 14, r.bottom), 0, kLeftText);
     DrawArrow(context, (float)r.right - 8.0f, (float)(r.top + r.bottom) * 0.5f, 7.0f, 0,
               hot ? pal.hover : pal.label);
+  }
+
+  // the credits, the links blue and underlined while they have the mouse
+  layoutCredits(context);
+  int y = o.y + _credit_y;
+  for (int i = 0; i < CREDIT_PARTS; i++) {
+    bool link = g_credits[i].link >= 0, hot = link && g_credits[i].link == _link_hover;
+    CRect r(RndToInt(o.x + _part_x[i]), y, RndToInt(o.x + _part_x[i] + _part_w[i]) + 2, y + PAGE_CREDIT_H);
+    context->setFontColor(link ? pal.link : pal.label);
+    context->drawString(g_credits[i].str, r, 0, kLeftText);
+    if (hot) {
+      context->setFrameColor(pal.link);
+      context->moveTo(CPoint(r.left, r.bottom - 1));
+      context->lineTo(CPoint(r.right - 2, r.bottom - 1));
+    }
   }
 }
 
@@ -1282,7 +1475,9 @@ void HeaderButton::setSize(CastCRect r)
 CMouseEventResult HeaderButton::onMouseDown(CPoint& mouse, const long& buttons)
 {
   if (buttons & kLButton) {
-    if (_step == 2)
+    if (_step == 2 && _header->_gui->_name_edit)
+      _header->_gui->_name_edit_result = 1;
+    else if (_step == 2)
       _header->_gui->startNameEdit();
     else if (_step)
       _header->step(_step);
@@ -1512,10 +1707,14 @@ void HeaderCtrl::drawRect(CDrawContext* context, const CRect& update_rect_)
     CColor c = hot ? pal.hover : pal.value;
     DrawBox(temp_bm, sr, pal.box, hot ? pal.hover : pal.box_line);
     int cx = (sr.left + sr.right) / 2, cy = (sr.top + sr.bottom) / 2;
-    // body, the shutter's slot at the top (off to the right) and the label at the bottom
-    DrawBox(temp_bm, CRect(cx - 5, cy - 5, cx + 5, cy + 5), c, c, 1);
-    DrawBox(temp_bm, CRect(cx - 1, cy - 5, cx + 3, cy - 2), pal.box, pal.box, 0);
-    DrawBox(temp_bm, CRect(cx - 3, cy + 1, cx + 3, cy + 4), pal.box, pal.box, 0);
+    if (_gui->_name_edit) // a check mark while a name is typed: click it to save
+      DrawCheck(temp_bm, (float)(sr.left + sr.right) * 0.5f, (float)(sr.top + sr.bottom) * 0.5f, 11.0f, c);
+    else {
+      // body, the shutter's slot at the top (off to the right) and the label at the bottom
+      DrawBox(temp_bm, CRect(cx - 5, cy - 5, cx + 5, cy + 5), c, c, 1);
+      DrawBox(temp_bm, CRect(cx - 1, cy - 5, cx + 3, cy - 2), pal.box, pal.box, 0);
+      DrawBox(temp_bm, CRect(cx - 3, cy + 1, cx + 3, cy + 4), pal.box, pal.box, 0);
+    }
   }
 
   // the gear (lit while the settings page is open)

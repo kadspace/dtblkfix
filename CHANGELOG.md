@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **macOS: + and the settings gear doubled the window.** On a Retina display the editor reported the size it's drawn at (twice the size picked), so + and the gear jumped to 200% and more. The Size list shows the right size too.
+- **macOS: picks in the preset list and the settings' lists did nothing,** and the first item of any list (the first preset, the smallest size, the Original skin) could never be picked.
+- **macOS: clicking a spectrogram again while its list was open could crash the host.** A click in the editor while a list is open now just closes the list.
+- **macOS: the preset name box was tiny** (its font size arrived after it opened) and dark; it's now the editor's size, white like the Windows one, and keeps to 31 characters.
+- **macOS: a double-click left the fine & coarse sliders on screen** (and a toggle drawn pressed).
+- **macOS: the mouse wheel and trackpad barely moved anything,** and went the wrong way with natural scrolling.
+- **macOS: parts of the editor could be drawn in the wrong place** while the window was being sized.
+- **macOS: the mouse cursor could stay a left-right arrow** after dragging both ends of an effect's range.
+- **macOS: small value pop-ups could stay on screen** after the host was minimized or another app came to the front.
+- **Window size.** Dragging keeps the editor's shape: it scales while you drag, then redraws sharp and the window snaps to it, with no empty space around it.
+
+### Changed
+
+- **Saving a preset:** the save button turns into a check mark while you type the name (click it or press Enter to save), a name that's already a preset asks before replacing it, and clicking anywhere else cancels.
+- **Size and skin are the same everywhere.** The last size and skin picked are used by every instance, in every project, from a settings file, instead of being saved with each project. Older projects still load; their size and skin are ignored.
+- **The smallest size is 100%.** 75% is gone from the Size list.
+- **Dark skin: the fine & coarse sliders are the original's,** which are easier to read than darkened ones.
+- **Settings page:** Size and Skin are centred, with a credit line at the bottom (Darrell Tam, Dan Smith's x64 port, and this refresh); the names in it are blue links to their pages, with a hand cursor over them.
+
+### Removed
+
+- **Style.** Boxes is gone, and with it the Style setting; values are drawn as outlined text, as in the original. Projects saved with Boxes load as normal.
+
 ## 1.1.0
 
 ### Added

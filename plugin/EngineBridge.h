@@ -27,12 +27,14 @@ public:
   virtual void beginEdit(int index) = 0;
   virtual void endEdit(int index) = 0;
   virtual void latencyChanged() = 0;
-  // Size, Skin or Style picked in the editor, or its rows changed (called from inside the
+  // Size or Skin picked in the editor, or its rows changed (called from inside the
   // editor's event handling)
-  virtual void viewChangeRequested(int scale_pct, int skin_idx, int style) = 0;
+  virtual void viewChangeRequested(int scale_pct, int skin_idx) = 0;
   // a program was picked in the editor and is now loaded (called from inside the editor's event
   // handling): tell the host, and reopen the editor (its rows may have changed)
   virtual void programChangedByEditor() = 0;
+  // a link was clicked in the editor
+  virtual void openUrl(const char* /*url*/) {}
 };
 
 class Engine {
@@ -46,7 +48,7 @@ public:
 
   // UI sizes offered in the Size menu, in percent, and the range the window can be dragged to
   static std::vector<int> scales();
-  static int minScale() { return 75; }
+  static int minScale() { return 100; }
   static int maxScale() { return 300; }
 
   explicit Engine(EngineListener* listener);
@@ -77,11 +79,12 @@ public:
   void process(const float* const* in, float* const* out, int n, const SongPos* pos);
   int latency() const;
 
-  // editor: size in pixels at a scale, open in a window made by createEditorWindow()
+  // editor: size in pixels at a scale, open in a window made by createEditorWindow(); size_pct is
+  // the size shown in the editor & reported back, when it's drawn at another scale (0: scale_pct)
   bool hasEditor() const;
   void editorSize(int scale_pct, int& width, int& height) const;
   void* createEditorWindow(int width, int height);
-  bool openEditor(void* window, int scale_pct, int skin_idx, int style = 0);
+  bool openEditor(void* window, int scale_pct, int skin_idx, int size_pct = 0);
   void closeEditor();
   void idleEditor();
 

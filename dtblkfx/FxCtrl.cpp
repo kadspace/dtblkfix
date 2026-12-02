@@ -397,19 +397,9 @@ void FxCtrl::drawRect(CDrawContext* context, const CRect& update_rect)
 
   // DtBlkFix: "x" at the left end to remove the effect while the row has the mouse
   if (_gui->editableRows() && (active_ctrl || _drag_both_state || _del_hover)) {
-    if (_gui->boxes()) {
-      const GuiPalette& pal = _gui->_palette;
-      CRect r(3, 9, 17, 22); // in the room boxRect() leaves
-      DrawBox(temp_bm, r, pal.box, _del_hover ? pal.hover : pal.box_line);
-      temp_bm->setFont(kNormalFont, /*sz*/ 13, kBoldFace);
-      temp_bm->setFontColor(_del_hover ? pal.hover : pal.value);
-      temp_bm->drawString("\xd7", r, /*opaque*/ 0, kCenterText);
-    }
-    else {
-      temp_bm->setFont(kNormalFont, /*sz*/ 17, kBoldFace);
-      temp_bm->setFontColor(_del_hover ? focus_txt_col : normal_txt_col);
-      OutlineDrawString(temp_bm, delRect(), "\xd7", kCenterText);
-    }
+    temp_bm->setFont(kNormalFont, /*sz*/ 17, kBoldFace);
+    temp_bm->setFontColor(_del_hover ? focus_txt_col : normal_txt_col);
+    OutlineDrawString(temp_bm, delRect(), "\xd7", kCenterText);
   }
 
   // copy into main drawing area
@@ -870,32 +860,12 @@ void FxCtrl::setParameter(long index, float v)
 CRect FxCtrl::delRect()
 // DtBlkFix: where the "x" is, in our coordinates (left end of the row)
 {
-  return _gui->boxes() ? CRect(0, 0, 20, getHeight()) : CRect(2, 0, 16, getHeight());
-}
-
-//-------------------------------------------------------------------------------------------------
-CRect FxCtrl::boxRect(CRect r)
-// DtBlkFix: the box for a value in control rectangle r: under the frequency scale, and clear of
-// the "x" at the left end
-{
-  int left = (int)r.left;
-  if (_gui->editableRows() && left < 20)
-    left = 20;
-  return CRect(left + 3, 9, r.right - 3, 22);
+  return CRect(2, 0, 16, getHeight());
 }
 
 //-------------------------------------------------------------------------------------------------
 void FxCtrl::drawValue(CContextRGBA* temp_bm, CRect r, const char* str, bool active)
 {
-  if (_gui->boxes()) {
-    const GuiPalette& pal = _gui->_palette;
-    r = boxRect(r);
-    DrawBox(temp_bm, r, pal.box, active ? pal.hover : pal.box_line);
-    temp_bm->setFont(kNormalFont, /*sz*/ 11, kBoldFace);
-    temp_bm->setFontColor(active ? pal.hover : pal.value);
-    temp_bm->drawString(str, r, /*opaque*/ 0, kCenterText);
-    return;
-  }
   // as the original: white outline, black inside, the outline pink when active
   temp_bm->setFont(kNormalFont, /*sz*/ 0, kBoldFace);
   temp_bm->setFillColor(CColorRGB(0, 0, 0));

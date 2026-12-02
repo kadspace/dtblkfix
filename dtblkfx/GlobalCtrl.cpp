@@ -67,20 +67,16 @@ template <class STR> void BlkLenText(STR& str, int samps, float sample_rate)
 
 //-------------------------------------------------------------------------------------------------
 // DtBlkFix: the global controls are one line of label & value pairs, the same space at each end
-// as between them. The values are plain text, or in boxes sized for their widest value (style
-// "boxes", see Gui::boxes()).
+// as between them. The values are plain text.
 static const struct {
   const char* label;
-  const char* typ;    // a usual value, to place the controls before the first draw
-  const char* widest; // the widest value, for the boxes
-} g_glob_col[4] = {{"MixBack", "50%", "100%"},
-                   {"Power", "match", "match"},
-                   {"Overlap", "60%", "85%"},
-                   {"BlkLen", "92.9 ms \xb7 4096", "1829 ms \xb7 80640"}};
-static const int GLOB_FONT = 11;    // labels & values, so they share a baseline
-static const int GLOB_GAP = 5;      // between label & value
-static const int GLOB_BOX_PAD = 5;  // either side of the value in its box
-static const int GLOB_BOX_INSET = 4; // box from the top & bottom of the strip
+  const char* typ; // a usual value, to place the controls before the first draw
+} g_glob_col[4] = {{"MixBack", "50%"},
+                   {"Power", "match"},
+                   {"Overlap", "60%"},
+                   {"BlkLen", "92.9 ms \xb7 4096"}};
+static const int GLOB_FONT = 11; // labels & values, so they share a baseline
+static const int GLOB_GAP = 5;   // between label & value
 
 //-------------------------------------------------------------------------------------------------
 bool /*success*/ GlobalCtrl::init(Gui* gui, CastCRect rect)
@@ -177,12 +173,10 @@ bool /*success*/ GlobalCtrl::init(Gui* gui, CastCRect rect)
 
 //-------------------------------------------------------------------------------------------------
 int GlobalCtrl::valueWidth(int i, const char* val)
-// DtBlkFix: room for value i: its text, or its box (the same whatever the value)
+// DtBlkFix: room for value i: its text
 {
   CContextRGBA* temp_bm = &_gui->_temp_bm;
   temp_bm->setFont(kNormalFont, GLOB_FONT, kBoldFace);
-  if (_gui->boxes())
-    return (int)StringWidth(temp_bm, g_glob_col[i].widest) + 2 * GLOB_BOX_PAD;
   return (int)StringWidth(temp_bm, val);
 }
 
@@ -293,19 +287,12 @@ void GlobalCtrl::drawRect(CDrawContext* context, const CRect& update_rect_)
                         /*opaque*/ 0,
                         kLeftText);
 
-    CRect r(_val_x[i], 0, _val_x[i] + _val_w[i], bg_h);
-    if (_gui->boxes()) {
-      r.top += GLOB_BOX_INSET;
-      r.bottom -= GLOB_BOX_INSET;
-      DrawBox(temp_bm, r, pal.box, focus[i] ? pal.hover : pal.box_line);
-    }
     temp_bm->setFont(kNormalFont, GLOB_FONT, kBoldFace);
     temp_bm->setFontColor(focus[i] ? pal.hover : pal.value);
-    // a box is centred on the strip, so its text shares the labels' baseline
     temp_bm->drawString(val[i],
-                        _gui->boxes() ? r : CRect(r.left, 0, r.right + 10, bg_h),
+                        CRect(_val_x[i], 0, _val_x[i] + _val_w[i] + 10, bg_h),
                         /*opaque*/ 0,
-                        _gui->boxes() ? kCenterText : kLeftText);
+                        kLeftText);
   }
 
   // blend region to update onto the screen

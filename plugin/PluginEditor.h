@@ -51,6 +51,7 @@ private:
   float renderFactor();
   int renderPct(int scale_pct);
   int fitScale();
+  static bool menuOpen();
 
   static constexpr int gripSize = 14; // points
 
@@ -74,12 +75,14 @@ private:
   juce::Rectangle<int> _host_bounds;
   int _opened_pct = 0;
 
-  // true once the user sizes the window: it keeps its size and the editor is fitted into it;
-  // _dragged_ticks counts down to refitting once the sizing stops for a moment
-  bool _fit = false;
+  // true while the user sizes the window: the editor is stretched to it until the sizing stops
+  // for a moment (or the grip is let go), then opened at that size and the window snapped to it
+  bool _sizing = false;
   int _dragged_ticks = 0;
   // true while we set our own size (not a drag)
   bool _own_resize = false;
+  // a reopen asked for while a menu was open, done once it's closed
+  bool _reopen_pending = false;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DtBlkFixEditor)
 };

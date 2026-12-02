@@ -1,7 +1,7 @@
 // DtBlkFix tests: open the editor in a window, play audio through it and save a screenshot.
 //
 // dtblkfix_gui_snapshot <folder holding dtblkfx\> <out.png> [--scale s] [--skin folder]
-//                       [--preset n] [--style 0 (original) | 1 (boxes)] [--settings 1]
+//                       [--preset n] [--settings 1]
 //
 // For looking at UI scaling and skins (CI uploads the screenshots).
 
@@ -21,10 +21,10 @@ bool DtBlkFixLoadImages(const char* skin_dir, float scale, GuiImages* dst, ostre
 struct NoViewChange : public GuiViewListener {
   DtBlkFx* fx;
   NoViewChange() : fx(NULL) {}
-  virtual void guiViewChange(int scale_pct, int skin_idx, int style)
+  virtual void guiViewChange(int scale_pct, int skin_idx)
   {
     // what the wrapper would apply (printed, to check the settings page)
-    fprintf(stderr, "view change: %d%% skin %d style %d\n", scale_pct, skin_idx, style);
+    fprintf(stderr, "view change: %d%% skin %d\n", scale_pct, skin_idx);
   }
   virtual void guiPresetLoaded() {}
   virtual void guiProgramChange(int program)
@@ -85,7 +85,7 @@ int main(int argc, char** argv)
   if (argc < 3) {
     fprintf(
         stderr,
-        "usage: %s <dir> <out.png> [--scale s] [--skin folder] [--preset n] [--style 0|1]\n",
+        "usage: %s <dir> <out.png> [--scale s] [--skin folder] [--preset n]\n",
         argv[0]);
     return 2;
   }
@@ -93,7 +93,6 @@ int main(int argc, char** argv)
   const char* skin = NULL;
   int preset = 33;
   int hold_ms = 0; // keep the editor live this long before the screenshot
-  int style = 0;
   bool settings = false; // with the settings page open
   for (int i = 3; i + 1 < argc; i += 2) {
     if (!strcmp(argv[i], "--scale"))
@@ -104,8 +103,6 @@ int main(int argc, char** argv)
       preset = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "--hold"))
       hold_ms = atoi(argv[i + 1]) * 1000;
-    else if (!strcmp(argv[i], "--style"))
-      style = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "--settings"))
       settings = atoi(argv[i + 1]) != 0;
   }
@@ -140,8 +137,8 @@ int main(int argc, char** argv)
   if (!DtBlkFixLoadImages(skin_dir.c_str(), scale, &images, &std::cerr))
     return 1;
   std::vector<std::string> skins(1, "Original");
-  int scales[] = {75, 100, 125, 150, 200};
-  gui->setView(scale, images, skins, 0, style, std::vector<int>(scales, scales + 5), &listener);
+  int scales[] = {100, 125, 150, 200};
+  gui->setView(scale, images, skins, 0, std::vector<int>(scales, scales + 4), &listener);
   gui->_settings_open = settings;
   gui->layoutRows(); // the effect rows in use decide the height
 

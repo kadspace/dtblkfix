@@ -8185,7 +8185,7 @@ LONG_PTR WINAPI WindowProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 				buttons |= kControl;
 			if (GetKeyState (VK_MENU)    < 0)
 				buttons |= kAlt;
-			VSTGUI_CPoint where (LOWORD (lParam), HIWORD (lParam));
+			VSTGUI_CPoint where ((short)LOWORD (lParam), (short)HIWORD (lParam)); // DtBlkFix: signed, for screens left of or above the main one
 			short zDelta = (short) HIWORD(wParam);
 			RECT rctWnd;
 			GetWindowRect (hwnd, &rctWnd);

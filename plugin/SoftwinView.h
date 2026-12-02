@@ -15,13 +15,14 @@ public:
   void setHWND(void* window);
   void* getHWND() const { return _window; }
   void setPixelScale(float pixel_scale) { _pixel_scale = pixel_scale > 0.0f ? pixel_scale : 1.0f; }
+  // draw the editor stretched to this view's size, instead of at the pixel scale
+  void setStretch(bool stretch);
 
   void paint(juce::Graphics& g) override;
   void mouseMove(const juce::MouseEvent& e) override;
   void mouseDown(const juce::MouseEvent& e) override;
   void mouseDrag(const juce::MouseEvent& e) override;
   void mouseUp(const juce::MouseEvent& e) override;
-  void mouseDoubleClick(const juce::MouseEvent& e) override;
   void mouseExit(const juce::MouseEvent& e) override;
   void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
 
@@ -36,6 +37,7 @@ public:
   void hideOverlay(void* wnd);
 
   static SoftwinView* forWindow(void* window);
+  static bool menuOpen();
   static SoftwinView* active();
 
 private:
@@ -45,13 +47,16 @@ private:
   void send(unsigned message, const juce::MouseEvent& e, int wheel = 0);
   unsigned buttons(const juce::MouseEvent& e) const;
   void updateImage();
+  juce::Point<float> toPixels(juce::Point<float> local) const;
 
   void* _window = nullptr;
   float _pixel_scale = 1.0f;
+  bool _stretch = false;
   juce::Image _image;
   juce::Rectangle<int> _dirty;
   float _wheel = 0.0f;
   bool _right_drag = false;
+  bool _swallow_click = false;
   std::map<void*, std::unique_ptr<juce::TextEditor>> _edits;
   std::map<void*, std::unique_ptr<Overlay>> _overlays;
   std::vector<std::unique_ptr<juce::TextEditor>> _closed_edits;

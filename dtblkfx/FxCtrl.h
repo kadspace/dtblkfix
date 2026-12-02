@@ -119,9 +119,8 @@ public: // internal stuff
   CRect delRect();
   bool _del_hover;
 
-  // DtBlkFix: draw a value in a control's rectangle: outlined text, or in a box (Gui::boxes())
+  // DtBlkFix: draw a value in a control's rectangle, as outlined text
   void drawValue(CContextRGBA* temp_bm, CRect r, const char* str, bool active);
-  CRect boxRect(CRect r);
 };
 
 #endif
