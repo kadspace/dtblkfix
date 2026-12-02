@@ -1,7 +1,8 @@
 name: release
 
 # a tag v<version> builds, tests and packages DtBlkFix and attaches the single-file plugin,
-# DtBlkFix.vst3, to a draft release, to be checked and published by hand
+# DtBlkFix.vst3, to a draft release, to be checked and published by hand; v<version>-<label>
+# (e.g. v1.1.0-beta.1) makes it a pre-release of that version
 
 on:
   push:
@@ -22,11 +23,18 @@ jobs:
       - name: Version matches the tag
         run: |
           version=$(sed -n 's/^project(DtBlkFix VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME doesn't match the version in CMakeLists.txt ($version)"
-            exit 1
-          fi
+          release=${GITHUB_REF_NAME#v}
+          case "$release" in
+            "$version") prerelease="" ;;
+            "$version"-*) prerelease="--prerelease" ;;
+            *)
+              echo "tag $GITHUB_REF_NAME doesn't match the version in CMakeLists.txt ($version)"
+              exit 1
+              ;;
+          esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "RELEASE=$release" >> "$GITHUB_ENV"
+          echo "PRERELEASE=$prerelease" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v4
         with:
@@ -43,6 +51,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist/DtBlkFix.vst3 dist/DtBlkFix-macOS.zip
-          notes=$(awk -v v="## $VERSION" '$0 ~ "^"v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" --draft --title "DtBlkFix $VERSION" \
+          notes=$(awk -v v="## $RELEASE" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+          if [ -z "$notes" ]; then
+            echo "no \"## $RELEASE\" section in CHANGELOG.md"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --draft $PRERELEASE --title "DtBlkFix $RELEASE" \
             --notes "$notes" dist/DtBlkFix.vst3 dist/DtBlkFix-macOS.zip
