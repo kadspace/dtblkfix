@@ -1,14 +1,14 @@
 # Changelog
 
-## 1.1.0-beta.1
+## 1.1.0
 
-A beta: the first macOS version, and changes to the editor on Windows and macOS. So far it's been tried in Ableton Live on an Apple Silicon Mac; problems are welcome as issues.
+The first macOS version, and changes to the editor on Windows and macOS. Problems are welcome as issues.
 
 ### Added
 
 - **macOS.** A VST3 for Macs with Apple Silicon (macOS 11 or later), with the same editor, presets and skins as the Windows version. It reads settings saved by 1.0.0.
 
-### Fixed (on macOS, since the first test builds)
+### Fixed
 
 - **+ and the settings gear doubled the window.** On a Retina display the editor reported the size it's drawn at (twice the size picked), so + and the gear jumped to 200% and more. The Size list shows the right size too.
 - **Picks in the preset list and the settings' lists did nothing,** and the first item of any list (the first preset, the smallest size, the Original skin) could never be picked.

@@ -6,7 +6,7 @@ DtBlkFx, fixed.
   <img src="docs/screenshot-original.png" alt="DtBlkFix with the Original skin" width="49%">
 </p>
 
-**[Download DtBlkFix 1.0.0](https://github.com/kadspace/dtblkfix/releases/latest)**: free, VST3 for Windows (64-bit). **[1.1.0 beta](https://github.com/kadspace/dtblkfix/releases/tag/v1.1.0-beta.1)**: Windows (64-bit) and, for the first time, macOS (Apple Silicon); see the [changelog](CHANGELOG.md).
+**Download DtBlkFix 1.1.0**: free VST3 for [Windows (64-bit)](https://github.com/kadspace/dtblkfix/releases/latest/download/DtBlkFix.vst3) and [macOS (Apple Silicon)](https://github.com/kadspace/dtblkfix/releases/latest/download/DtBlkFix-macOS.zip); see the [release](https://github.com/kadspace/dtblkfix/releases/latest) and the [changelog](CHANGELOG.md).
 
 DtBlkFx is Darrell Tam's FFT effect from 2005–2006: up to eight spectral effects in series, from harmonic filtering and pitch tracking to vocoding and contrast. There's still nothing quite like it, but a few things make it hard to use today. DtBlkFix fixes those and leaves the rest alone. It runs the same engine and sounds the same, and the original presets still work.
 
@@ -26,7 +26,7 @@ Apart from Sync, the audio is bit-identical to the original. That's the whole li
 
 **Windows** 10 or later, 64-bit. Download `DtBlkFix.vst3` from the [latest release](https://github.com/kadspace/dtblkfix/releases/latest) and copy it into your VST3 folder, usually `C:\Program Files\Common Files\VST3`. Then rescan plugins in your DAW. It's one file with everything it needs inside, its licenses included. The first time it loads, it unpacks them to `%LOCALAPPDATA%\DtBlkFix\1.1.0`.
 
-**macOS** 11 or later, on a Mac with Apple Silicon (in beta). Download `DtBlkFix-macOS.zip` from the [1.1.0 beta](https://github.com/kadspace/dtblkfix/releases/tag/v1.1.0-beta.1), unzip it, and move `DtBlkFix.vst3` into `~/Library/Audio/Plug-Ins/VST3` (in Finder: Go, Go to Folder). The plugin isn't notarized by Apple, so macOS blocks a downloaded copy; run this once in Terminal, then rescan plugins in your DAW:
+**macOS** 11 or later, on a Mac with Apple Silicon. Download `DtBlkFix-macOS.zip` from the [latest release](https://github.com/kadspace/dtblkfix/releases/latest), unzip it, and move `DtBlkFix.vst3` into `~/Library/Audio/Plug-Ins/VST3` (in Finder: Go, Go to Folder). The plugin isn't notarized by Apple, so macOS blocks a downloaded copy; run this once in Terminal, then rescan plugins in your DAW:
 
 ```
 xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/DtBlkFix.vst3
