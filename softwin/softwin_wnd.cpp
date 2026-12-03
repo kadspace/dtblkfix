@@ -22,7 +22,7 @@ static std::set<Wnd*> g_windows;
 static std::map<std::string, WNDCLASSA> g_classes;
 static Wnd* g_focus = nullptr;
 static Wnd* g_capture = nullptr;
-static HCURSOR g_cursor = nullptr;
+static HCURSOR g_cursor = (HCURSOR)IDC_ARROW; // as on Windows: code saves it as the default
 static DWORD g_last_error = 0;
 static DWORD g_msg_time = 0;
 static std::deque<MSG> g_posted;
@@ -173,6 +173,9 @@ static void editFocus(Wnd* from, Wnd* to)
     send(to, WM_SETFOCUS, (WPARAM)from, 0);
 }
 
+static void openEdit(Wnd* w);
+static void reopenEdit(Wnd* w);
+
 static LRESULT CALLBACK EditProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
   Wnd* w = W(h);
@@ -201,9 +204,11 @@ static LRESULT CALLBACK EditProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
       return (LRESULT)w->text.size();
     case WM_SETFONT:
       w->font = (HFONT)wp;
+      reopenEdit(w); // it opens when created visible, before its font is set
       return 0;
     case EM_LIMITTEXT:
       w->limit = (int)wp;
+      reopenEdit(w); // as for the font
       return 0;
     case EM_SETSEL:
     case EM_SETMARGINS:
@@ -228,6 +233,19 @@ static void openEdit(Wnd* w)
   w->edit_open = true;
   g_host->textEditOpen((void*)w, r, w->text.c_str(), w->limit, px);
   (void)root;
+}
+
+static void reopenEdit(Wnd* w)
+// an open edit shown again (with the text typed so far), in its current font & with the focus
+{
+  if (!w->edit_open || !g_host)
+    return;
+  char buf[1024] = {0};
+  g_host->textEditGet((void*)w, buf, sizeof(buf));
+  w->text = buf;
+  g_host->textEditClose((void*)w);
+  w->edit_open = false;
+  openEdit(w);
 }
 
 static void freeTimersFor(Wnd* w)
@@ -1211,8 +1229,12 @@ HWND WINAPI SetFocus(HWND h)
   Wnd* prev = g_focus;
   Wnd* w = W(h);
   editFocus(prev, w);
-  if (w && isEdit(w))
-    openEdit(w);
+  if (w && isEdit(w)) {
+    if (w->edit_open && prev != w)
+      reopenEdit(w); // its box lost the focus (e.g. to a menu): give it back
+    else
+      openEdit(w);
+  }
   return (HWND)prev;
 }
 
@@ -1495,14 +1517,20 @@ int WINAPI GetMenuItemCount(HMENU h)
 
 BOOL WINAPI TrackPopupMenu(HMENU h, UINT flags, int x, int y, int, HWND owner, const RECT*)
 {
+  // one menu at a time: the host's menu loop can deliver another click to the editor
+  static bool in_menu = false;
+  if (in_menu)
+    return 0;
   Wnd* w = W(owner);
   Wnd* root = rootOf(w);
-  int id = g_host ? g_host->popupMenu((void*)root, (void*)h, x, y) : 0;
+  in_menu = true;
+  int id = g_host ? g_host->popupMenu((void*)root, (void*)h, x, y) : -1;
+  in_menu = false;
   if (flags & TPM_RETURNCMD)
-    return id;
-  if (id && w)
-    send(w, WM_COMMAND, (WPARAM)id, 0);
-  return id != 0;
+    return id < 0 ? 0 : id;
+  if (id >= 0 && w)
+    PostMessageA(owner, WM_COMMAND, (WPARAM)id, 0);
+  return id >= 0;
 }
 
 DWORD WINAPI GetTickCount()

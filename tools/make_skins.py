@@ -107,6 +107,17 @@ def warm(r, g, b, photo):
 
 SKINS = {"Dark": dark, "Warm": warm}
 
+# images a skin keeps as they are in the original: Dark keeps the light fine & coarse sliders,
+# whose values are hard to read when darkened
+KEEP = {
+    "Dark": {
+        "stereo_hslider_bg_coarse.png",
+        "stereo_hslider_bg_fine.png",
+        "stereo_hslider_knob_coarse.png",
+        "stereo_hslider_knob_fine.png",
+    },
+}
+
 
 def recolor(rows, ch, fn, photo):
     cache = {}
@@ -132,7 +143,9 @@ def main():
         os.makedirs(folder, exist_ok=True)
         for image in IMAGES:
             w, h, ch, rows = read_png(os.path.join(src, image))
-            write_png(os.path.join(folder, image), w, h, ch, recolor(rows, ch, fn, image in PHOTOS))
+            if image not in KEEP.get(name, ()):
+                rows = recolor(rows, ch, fn, image in PHOTOS)
+            write_png(os.path.join(folder, image), w, h, ch, rows)
         print("made skin", folder)
 
 

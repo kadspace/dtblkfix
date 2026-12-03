@@ -15,6 +15,10 @@ std::set<SoftwinView*>& views()
 
 SoftwinView* g_active = nullptr;
 
+// a popup menu is open: its loop runs inside the editor's mouse handling, so the editor mustn't
+// get input (or be reopened) until it returns
+bool g_menu_open = false;
+
 juce::MouseCursor::StandardCursorType cursorType(int c)
 {
   switch (c) {
@@ -108,6 +112,8 @@ struct Host : public softwin::Host {
   unsigned modifiers() override { return currentModifiers(); }
   int popupMenu(void* root, void* menu, int x, int y) override
   {
+    if (g_menu_open)
+      return -1;
     auto* v = SoftwinView::forWindow(root);
     float s = v ? v->pixelScale() : 1.0f;
     juce::PopupMenu m;
@@ -115,9 +121,11 @@ struct Host : public softwin::Host {
     addMenuItems(m, menu, ids);
     auto opts = juce::PopupMenu::Options().withTargetScreenArea(
         juce::Rectangle<int>(juce::roundToInt(x / s), juce::roundToInt(y / s), 1, 1));
+    g_menu_open = true;
     int r = m.showMenu(opts);
+    g_menu_open = false;
     if (r <= 0 || r > (int)ids.size())
-      return 0;
+      return -1;
     return (int)ids[(size_t)r - 1];
   }
   void showOverlay(void* wnd, int x, int y, int w, int h, const uint32_t* bgra) override
@@ -228,6 +236,11 @@ SoftwinView* SoftwinView::forWindow(void* window)
   return nullptr;
 }
 
+bool SoftwinView::menuOpen()
+{
+  return g_menu_open;
+}
+
 SoftwinView* SoftwinView::active()
 {
   if (g_active && views().count(g_active))
@@ -266,6 +279,10 @@ void SoftwinView::setHWND(void* window)
 void SoftwinView::invalidatePixels(int left, int top, int right, int bottom)
 {
   _dirty = _dirty.getUnion(juce::Rectangle<int>(left, top, right - left, bottom - top));
+  if (_stretch) {
+    repaint(); // drawn stretched while being sized: not at the pixel scale
+    return;
+  }
   float s = _pixel_scale;
   repaint(juce::Rectangle<int>((int)std::floor(left / s) - 1, (int)std::floor(top / s) - 1,
                                (int)std::ceil((right - left) / s) + 3, (int)std::ceil((bottom - top) / s) + 3));
@@ -316,12 +333,41 @@ void SoftwinView::paint(juce::Graphics& g)
     g.fillAll(juce::Colours::black);
     return;
   }
+  if (_stretch && getWidth() > 0 && getHeight() > 0) {
+    g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
+    g.drawImageTransformed(_image,
+                           juce::AffineTransform::scale((float)getWidth() / (float)_image.getWidth(),
+                                                        (float)getHeight() / (float)_image.getHeight()));
+    return;
+  }
   g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
   g.drawImageTransformed(_image, juce::AffineTransform::scale(1.0f / _pixel_scale));
 }
 
+void SoftwinView::setStretch(bool stretch)
+{
+  if (_stretch == stretch)
+    return;
+  _stretch = stretch;
+  repaint();
+}
+
+juce::Point<float> SoftwinView::toPixels(juce::Point<float> local) const
+{
+  if (_stretch && _image.isValid() && getWidth() > 0 && getHeight() > 0)
+    return {local.x * (float)_image.getWidth() / (float)getWidth(),
+            local.y * (float)_image.getHeight() / (float)getHeight()};
+  return local * _pixel_scale;
+}
+
 void SoftwinView::timerCallback()
 {
+  if (!_overlays.empty()) {
+    auto* peer = getPeer();
+    if (!isShowing() || peer == nullptr || peer->isMinimised() ||
+        !juce::Process::isForegroundProcess())
+      _overlays.clear();
+  }
   if (!_window)
     return;
   softwin::paintPending(_window);
@@ -343,11 +389,11 @@ unsigned SoftwinView::buttons(const juce::MouseEvent& e) const
 
 void SoftwinView::send(unsigned message, const juce::MouseEvent& e, int wheel)
 {
-  if (!_window)
+  if (!_window || g_menu_open || _swallow_click)
     return;
   g_active = this;
-  auto p = e.getPosition();
-  int x = juce::roundToInt(p.x * _pixel_scale), y = juce::roundToInt(p.y * _pixel_scale);
+  auto p = toPixels(e.position);
+  int x = juce::roundToInt(p.x), y = juce::roundToInt(p.y);
   softwin::mouseEvent(_window, message, x, y, buttons(e), wheel);
   softwin::paintPending(_window);
 }
@@ -359,19 +405,21 @@ void SoftwinView::mouseMove(const juce::MouseEvent& e)
 
 void SoftwinView::mouseDown(const juce::MouseEvent& e)
 {
+  // a click in the editor while a menu is open only closes the menu
+  if (g_menu_open) {
+    _swallow_click = true;
+    juce::PopupMenu::dismissAllActiveMenus();
+    return;
+  }
   _right_drag = e.mods.isPopupMenu();
   if (_right_drag)
     send(softwin::kRButtonDown, e);
   else if (e.mods.isMiddleButtonDown())
     send(softwin::kMButtonDown, e);
+  else if (e.getNumberOfClicks() >= 2)
+    send(softwin::kLButtonDoubleClick, e); // in place of the second press, as Windows does
   else
     send(softwin::kLButtonDown, e);
-}
-
-void SoftwinView::mouseDoubleClick(const juce::MouseEvent& e)
-{
-  if (!e.mods.isPopupMenu())
-    send(softwin::kLButtonDoubleClick, e);
 }
 
 void SoftwinView::mouseDrag(const juce::MouseEvent& e)
@@ -381,6 +429,10 @@ void SoftwinView::mouseDrag(const juce::MouseEvent& e)
 
 void SoftwinView::mouseUp(const juce::MouseEvent& e)
 {
+  if (_swallow_click) {
+    _swallow_click = false;
+    return;
+  }
   if (_right_drag)
     send(softwin::kRButtonUp, e);
   else if (e.mods.isMiddleButtonDown())
@@ -397,12 +449,14 @@ void SoftwinView::mouseExit(const juce::MouseEvent& e)
 
 void SoftwinView::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-  _wheel += w.deltaY * 480.0f;
-  int notch = (int)_wheel;
-  if (notch == 0)
+  // in WHEEL_DELTA units (120 a notch; JUCE's is 10/256 a notch on macOS), sent a whole notch at
+  // a time as the editor only acts on whole notches; the way JUCE's sliders take natural scrolling
+  _wheel += w.deltaY * (w.isReversed ? -1.0f : 1.0f) * 120.0f * 256.0f / 10.0f;
+  int notches = (int)(_wheel / 120.0f);
+  if (notches == 0)
     return;
-  _wheel -= (float)notch;
-  send(softwin::kMouseWheel, e, notch);
+  _wheel -= (float)(notches * 120);
+  send(softwin::kMouseWheel, e, notches * 120);
 }
 
 void SoftwinView::openTextEdit(void* edit, juce::Rectangle<int> pixels, const char* text, int limit, int font_px)
@@ -413,7 +467,15 @@ void SoftwinView::openTextEdit(void* edit, juce::Rectangle<int> pixels, const ch
   t->setBounds(juce::roundToInt(pixels.getX() / s), juce::roundToInt(pixels.getY() / s),
                juce::roundToInt(pixels.getWidth() / s), juce::roundToInt(pixels.getHeight() / s));
   t->setFont(juce::Font(juce::FontOptions((float)font_px / s)));
-  t->setIndents(2, 0);
+  // a plain white box, as the Windows version's
+  t->setColour(juce::TextEditor::backgroundColourId, juce::Colours::white);
+  t->setColour(juce::TextEditor::textColourId, juce::Colours::black);
+  t->setColour(juce::TextEditor::highlightColourId, juce::Colour(0xffb4d5fe));
+  t->setColour(juce::TextEditor::highlightedTextColourId, juce::Colours::black);
+  t->setColour(juce::CaretComponent::caretColourId, juce::Colours::black);
+  t->setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff8a8a96));
+  t->setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff3c78d8));
+  t->setIndents(4, 0);
   t->setJustification(juce::Justification::centredLeft);
   if (limit > 0)
     t->setInputRestrictions(limit);

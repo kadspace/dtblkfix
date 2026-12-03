@@ -68,6 +68,7 @@ struct Host {
   virtual SwPoint rootScreenPos(void* root) = 0;
   virtual SwPoint mouseScreenPos() = 0;
   virtual unsigned modifiers() = 0;
+  // the id of the item picked (ids start at 0), or -1 for none
   virtual int popupMenu(void* root, void* menu, int screen_x, int screen_y) = 0;
   virtual void showOverlay(void* wnd, int screen_x, int screen_y, int w, int h, const uint32_t* bgra_premultiplied) = 0;
   virtual void hideOverlay(void* wnd) = 0;

@@ -53,8 +53,10 @@ public:
   dtblkfix::Engine& engine() { return *_engine; }
   bool engineOk() const { return _engine_ok; }
 
-  // editor size, skin & style, saved in the state
+  // editor size & skin, the same for every instance: kept in a settings file (DtBlkFix.settings
+  // in the user's application data folder, or DTBLKFIX_SETTINGS_FILE); saveView() writes it
   dtblkfix::ViewSettings view;
+  void saveView();
 
   // called (on the message thread) to reopen the editor: Size or Skin picked, an effect added or
   // removed, a new program or state
@@ -65,8 +67,9 @@ private: // EngineListener
   void beginEdit(int index) override;
   void endEdit(int index) override;
   void latencyChanged() override;
-  void viewChangeRequested(int scale_pct, int skin_idx, int style) override;
+  void viewChangeRequested(int scale_pct, int skin_idx) override;
   void programChangedByEditor() override;
+  void openUrl(const char* url) override;
 
   // AsyncUpdater: tell the editor about a view change
   void handleAsyncUpdate() override;

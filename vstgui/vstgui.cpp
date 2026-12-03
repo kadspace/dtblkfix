@@ -4060,6 +4060,7 @@ CFrame::CFrame (const CRect &inSize, void* inSystemWindow, VSTGUIEditorInterface
 , bAddedWindow (false)
 , pVstWindow (0)
 , defaultCursor (0)
+, currentCursor (kCursorDefault)
 {
 	setOpenFlag (true);
 	bIsAttached = true;
@@ -4134,6 +4135,7 @@ CFrame::CFrame (const CRect& inSize, const char* inTitle, VSTGUIEditorInterface*
 , pFrameContext (0)
 , pVstWindow (0) 
 , defaultCursor (0)
+, currentCursor (kCursorDefault)
 {
 	bAddedWindow  = true;
 	setOpenFlag (false);
@@ -5254,6 +5256,7 @@ bool CFrame::getCurrentLocation (CPoint &where)
 //-----------------------------------------------------------------------------
 void CFrame::setCursor (CCursorType type)
 {
+	currentCursor = type;
 	#if WINDOWS
 	if (!defaultCursor)
 		defaultCursor = GetCursor ();
@@ -8165,6 +8168,10 @@ static VSTGUI::CPoint FrameMousePos (VSTGUI::CFrame* pFrame, LPARAM lParam)
 	return where;
 }
 
+#ifndef HTCLIENT
+#define HTCLIENT 1
+#endif
+
 LONG_PTR WINAPI WindowProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	USING_NAMESPACE_VSTGUI
@@ -8174,6 +8181,14 @@ LONG_PTR WINAPI WindowProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 
 	switch (message)
 	{
+	case WM_SETCURSOR: // DtBlkFix: keep a cursor the editor set (a link's hand), not the class's arrow
+		if (pFrame && LOWORD (lParam) == HTCLIENT && pFrame->getCursor () != kCursorDefault)
+		{
+			pFrame->setCursor (pFrame->getCursor ());
+			return TRUE;
+		}
+		break;
+
 	case WM_MOUSEWHEEL:
 	{
 		if (pFrame)
@@ -8185,7 +8200,7 @@ LONG_PTR WINAPI WindowProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 				buttons |= kControl;
 			if (GetKeyState (VK_MENU)    < 0)
 				buttons |= kAlt;
-			VSTGUI_CPoint where (LOWORD (lParam), HIWORD (lParam));
+			VSTGUI_CPoint where ((short)LOWORD (lParam), (short)HIWORD (lParam)); // DtBlkFix: signed, for screens left of or above the main one
 			short zDelta = (short) HIWORD(wParam);
 			RECT rctWnd;
 			GetWindowRect (hwnd, &rctWnd);

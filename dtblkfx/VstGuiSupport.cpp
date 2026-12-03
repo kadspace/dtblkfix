@@ -239,6 +239,42 @@ void DrawArrow(CDrawContext* context, float x, float y, float size, int dir, con
 }
 
 //-------------------------------------------------------------------------------------------------
+void DrawCheck(CDrawContext* context, float x, float y, float size, const CColor& col)
+{
+#if defined(_WIN32) || DTBLKFIX_SOFTWIN
+  // like DrawArrow: in hundredths of a view unit under a scaled world transform
+  HDC dc = (HDC)context->getSystemContext();
+  XFORM old_xf;
+  bool advanced = GetGraphicsMode(dc) == GM_ADVANCED && GetWorldTransform(dc, &old_xf);
+  float k = 0.01f;
+  if (advanced) {
+    XFORM f = {k, 0, 0, k, 0, 0};
+    ModifyWorldTransform(dc, &f, MWT_LEFTMULTIPLY);
+  }
+  else
+    k = 1.0f;
+  float ox = (x + (float)context->offset.h) / k, oy = (y + (float)context->offset.v) / k;
+  float u = size / 10.0f / k; // the mark is drawn on a 10 x 8 grid
+  // the short stroke down to the corner, then the long one up to the right, 1.8 units thick
+  static const float pts_xy[6][2] = {{-5.0f, 0.2f}, {-3.7f, -1.1f}, {-1.6f, 1.0f},
+                                     {3.7f, -4.3f}, {5.0f, -3.0f},  {-1.6f, 3.6f}};
+  POINT pts[6];
+  for (int i = 0; i < 6; i++) {
+    pts[i].x = (LONG)(ox + pts_xy[i][0] * u);
+    pts[i].y = (LONG)(oy + pts_xy[i][1] * u);
+  }
+  HBRUSH brush = CreateSolidBrush(RGB(col.red, col.green, col.blue));
+  HGDIOBJ old_brush = SelectObject(dc, brush), old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+  Polygon(dc, pts, 6);
+  SelectObject(dc, old_brush);
+  SelectObject(dc, old_pen);
+  DeleteObject(brush);
+  if (advanced)
+    SetWorldTransform(dc, &old_xf);
+#endif
+}
+
+//-------------------------------------------------------------------------------------------------
 void DrawGear(CDrawContext* context, float x, float y, float size, const CColor& col,
               const CColor& hole_col)
 {

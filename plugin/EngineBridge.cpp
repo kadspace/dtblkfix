@@ -274,7 +274,7 @@ std::vector<std::string> Engine::skinNames()
 
 std::vector<int> Engine::scales()
 {
-  int s[] = {75, 100, 125, 150, 200};
+  int s[] = {100, 125, 150, 200};
   return std::vector<int>(s, s + sizeof(s) / sizeof(s[0]));
 }
 
@@ -295,9 +295,9 @@ struct Engine::Impl
   }
   virtual void beginEdit(VstInt32 index) { listener->beginEdit(index); }
   virtual void endEdit(VstInt32 index) { listener->endEdit(index); }
-  virtual void guiViewChange(int scale_pct, int skin_idx, int style)
+  virtual void guiViewChange(int scale_pct, int skin_idx)
   {
-    listener->viewChangeRequested(scale_pct, skin_idx, style);
+    listener->viewChangeRequested(scale_pct, skin_idx);
   }
   virtual void guiProgramChange(int program)
   {
@@ -307,6 +307,7 @@ struct Engine::Impl
     listener->programChangedByEditor();
   }
   virtual void guiPresetLoaded() { listener->programChangedByEditor(); }
+  virtual void guiOpenUrl(const char* url) { listener->openUrl(url); }
 };
 
 Engine::Engine(EngineListener* listener)
@@ -488,7 +489,7 @@ void* Engine::createEditorWindow(int width, int height)
                          NULL);
 }
 
-bool Engine::openEditor(void* window, int scale_pct, int skin_idx, int style)
+bool Engine::openEditor(void* window, int scale_pct, int skin_idx, int size_pct)
 {
   Gui* gui = impl->fx->gui();
   if (!gui || !window)
@@ -507,7 +508,7 @@ bool Engine::openEditor(void* window, int scale_pct, int skin_idx, int style)
     if (!DtBlkFixLoadImages(SkinDir(0).c_str(), scale, &images, &err))
       return false;
   }
-  gui->setView(scale, images, skins, skin_idx, style, scales(), impl);
+  gui->setView(scale, images, skins, skin_idx, scales(), impl, size_pct);
   return gui->open(window);
 }
 

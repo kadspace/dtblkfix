@@ -1263,6 +1263,7 @@ public:
 	float getScale () const { return pEditor ? pEditor->getScale () : 1.0f; }	///< DtBlkFix: pixels per view unit
 	virtual long getCurrentMouseButtons () const;							///< get current mouse buttons and key modifiers
 	virtual void setCursor (CCursorType type);								///< set mouse cursor
+	CCursorType getCursor () const { return currentCursor; }				///< DtBlkFix: the cursor last set
 
 	virtual void   setFocusView (CView *pView);
 	virtual CView *getFocusView () const { return pFocusView; }
@@ -1369,6 +1370,7 @@ private:
 	bool     bAddedWindow;
 	void     *pVstWindow;
 	void     *defaultCursor;
+	CCursorType currentCursor; // DtBlkFix: set again when Windows asks (WM_SETCURSOR)
 };
 
 //-----------------------------------------------------------------------------

@@ -39,6 +39,26 @@ private:
   float _default;
 };
 
+juce::File settingsFile()
+{
+  if (const char* env = getenv("DTBLKFIX_SETTINGS_FILE"))
+    return juce::File(juce::String::fromUTF8(env));
+  juce::File dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+#if JUCE_MAC
+  dir = dir.getChildFile("Application Support");
+#endif
+  return dir.getChildFile("DtBlkFix").getChildFile("DtBlkFix.settings");
+}
+
+dtblkfix::ViewSettings loadView()
+{
+  dtblkfix::ViewSettings view;
+  juce::PropertiesFile file(settingsFile(), juce::PropertiesFile::Options());
+  view.scale_pct = file.getIntValue("size", view.scale_pct);
+  view.skin = file.getValue("skin", juce::String(view.skin)).toStdString();
+  return view;
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -52,6 +72,7 @@ DtBlkFixProcessor::DtBlkFixProcessor()
   for (int i = 0; i < _engine->numParams(); i++)
     addParameter(new EngineParam(*_engine, i));
   setLatencySamples(_engine->latency());
+  view = loadView();
 }
 
 DtBlkFixProcessor::~DtBlkFixProcessor()
@@ -127,6 +148,8 @@ void DtBlkFixProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
 //-------------------------------------------------------------------------------------------------
 juce::AudioProcessorEditor* DtBlkFixProcessor::createEditor()
 {
+  // as last picked in any instance
+  view = loadView();
   if (_engine->hasEditor())
     return new DtBlkFixEditor(*this);
   return new juce::GenericAudioProcessorEditor(*this);
@@ -180,17 +203,28 @@ void DtBlkFixProcessor::setStateInformation(const void* data, int size)
 {
   if (!data || size <= 0)
     return;
-  dtblkfix::ViewSettings new_view;
-  size_t chunk_size = dtblkfix::decodeState((const uint8_t*)data, (size_t)size, &new_view);
+  dtblkfix::ViewSettings project_view;
+  size_t chunk_size = dtblkfix::decodeState((const uint8_t*)data, (size_t)size, &project_view);
   _engine->setChunk(data, chunk_size, false);
   setLatencySamples(_engine->latency());
 
-  // reopen the editor: size, skin, style and effect rows may all have changed
-  view = new_view;
+  // reopen the editor: its effect rows may have changed (the size & skin are the settings file's,
+  // not the project's)
   triggerAsyncUpdate();
   updateHostDisplay(juce::AudioProcessorListener::ChangeDetails()
                         .withProgramChanged(true)
                         .withParameterInfoChanged(true));
+}
+
+//-------------------------------------------------------------------------------------------------
+void DtBlkFixProcessor::saveView()
+{
+  juce::File file = settingsFile();
+  file.getParentDirectory().createDirectory();
+  juce::PropertiesFile props(file, juce::PropertiesFile::Options());
+  props.setValue("size", view.scale_pct);
+  props.setValue("skin", juce::String(view.skin));
+  props.save();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -220,16 +254,21 @@ void DtBlkFixProcessor::latencyChanged()
     setLatencySamples(_engine->latency());
 }
 
-void DtBlkFixProcessor::viewChangeRequested(int scale_pct, int skin_idx, int style)
+void DtBlkFixProcessor::viewChangeRequested(int scale_pct, int skin_idx)
 {
-  // called from inside the editor's own event handling (Size, Skin, Style, + or x): reopen it
+  // called from inside the editor's own event handling (Size, Skin, + or x): reopen it
   // afterwards
   std::vector<std::string> skins = dtblkfix::Engine::skinNames();
   view.scale_pct = scale_pct;
   if (skin_idx >= 0 && skin_idx < (int)skins.size())
     view.skin = skins[skin_idx];
-  view.style = style;
+  saveView();
   triggerAsyncUpdate();
+}
+
+void DtBlkFixProcessor::openUrl(const char* url)
+{
+  juce::URL(juce::String::fromUTF8(url)).launchInDefaultBrowser();
 }
 
 void DtBlkFixProcessor::programChangedByEditor()

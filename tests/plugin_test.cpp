@@ -3,12 +3,12 @@
 // dtblkfix_plugin_test   (needs the "dtblkfx" folder next to it, as the plugin does)
 //
 // Parameters map 1:1 to the engine's, and a state round trip through the processor brings back
-// every parameter, the program and program names, the editor size, skin and style, and the
-// latency.
+// every parameter, the program and program names, the editor size and skin, and the latency.
 
 #include "PluginProcessor.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 static int g_failed = 0;
 
@@ -27,6 +27,14 @@ static std::unique_ptr<DtBlkFixProcessor> create()
 int main()
 {
   juce::ScopedJuceInitialiser_GUI juce_init;
+  juce::File settings =
+      juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("dtblkfix_test.settings");
+  settings.deleteFile();
+#if JUCE_WINDOWS
+  _putenv_s("DTBLKFIX_SETTINGS_FILE", settings.getFullPathName().toRawUTF8());
+#else
+  setenv("DTBLKFIX_SETTINGS_FILE", settings.getFullPathName().toRawUTF8(), 1);
+#endif
 
   auto a = create();
   check(a != nullptr && a->engineOk(), "processor created, engine loaded");
@@ -58,7 +66,7 @@ int main()
   a->changeProgramName(5, "renamed");
   a->view.scale_pct = 150;
   a->view.skin = "Dark";
-  a->view.style = 1;
+  a->saveView();
   juce::MemoryBlock state;
   a->getStateInformation(state);
 
@@ -73,8 +81,8 @@ int main()
   for (int i = 0; i < a->getNumPrograms(); i++)
     names = names && b->getProgramName(i) == a->getProgramName(i);
   check(names && b->getProgramName(5) == "renamed", "program names come back");
-  check(b->view.scale_pct == 150 && b->view.skin == "Dark" && b->view.style == 1,
-        "editor size 150%, Dark skin & boxes style come back");
+  check(b->view.scale_pct == 150 && b->view.skin == "Dark",
+        "a new instance has the size & skin last picked (150%, Dark)");
   check(b->getLatencySamples() == a->getLatencySamples() && a->getLatencySamples() > 0,
         "latency comes back: " + juce::String(b->getLatencySamples()));
   juce::MemoryBlock state_b;
@@ -99,6 +107,19 @@ int main()
           "editor created for 615x" + juce::String(h) + " pixels (" + juce::String(rows) +
               " effects)");
   }
+
+  // size & skin are the same for every instance, whatever a project saved
+  {
+    b->view.scale_pct = 125;
+    b->view.skin = "Warm";
+    b->saveView();
+    b->setStateInformation(state.getData(), (int)state.getSize());
+    auto c = create();
+    check(b->view.scale_pct == 125 && b->view.skin == "Warm" && c->view.scale_pct == 125 &&
+              c->view.skin == "Warm",
+          "a project's saved size & skin don't override the last picked");
+  }
+  settings.deleteFile();
 
   printf("%s\n", g_failed ? "FAILED" : "all passed");
   return g_failed ? 1 : 0;
