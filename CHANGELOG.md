@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- **A macOS installer.** `DtBlkFix-macOS.pkg` installs the plugin for your user account, with no admin password and no Terminal command. The zip is still there for installing by hand. The plugin itself is the same as 1.1.0.
+
 ## 1.1.0
 
 The first macOS version, and changes to the editor on Windows and macOS. Problems are welcome as issues.

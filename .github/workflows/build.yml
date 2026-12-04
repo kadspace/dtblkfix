@@ -261,12 +261,15 @@ jobs:
         run: |
           mkdir -p build/package
           ditto -c -k --keepParent build/cmake/plugin/DtBlkFix_artefacts/Release/VST3/DtBlkFix.vst3             build/package/DtBlkFix-macOS.zip
+          bash tools/make_mac_pkg.sh build/cmake/plugin/DtBlkFix_artefacts/Release/VST3/DtBlkFix.vst3             "$VERSION" build/package/DtBlkFix-macOS.pkg
           ls -l build/package
 
       - uses: actions/upload-artifact@v4
         with:
           name: DtBlkFix-${{ env.VERSION }}-mac-vst3
-          path: build/package/DtBlkFix-macOS.zip
+          path: |
+            build/package/DtBlkFix-macOS.pkg
+            build/package/DtBlkFix-macOS.zip
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4

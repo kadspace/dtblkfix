@@ -6,7 +6,7 @@ DtBlkFx, fixed.
   <img src="docs/screenshot-original.png" alt="DtBlkFix with the Original skin" width="49%">
 </p>
 
-**Download DtBlkFix 1.1.0**: free VST3 for [Windows (64-bit)](https://github.com/kadspace/dtblkfix/releases/latest/download/DtBlkFix.vst3) and [macOS (Apple Silicon)](https://github.com/kadspace/dtblkfix/releases/latest/download/DtBlkFix-macOS.zip); see the [release](https://github.com/kadspace/dtblkfix/releases/latest) and the [changelog](CHANGELOG.md).
+**Download DtBlkFix 1.1.1**: free VST3 for [Windows (64-bit)](https://github.com/kadspace/dtblkfix/releases/latest/download/DtBlkFix.vst3) and [macOS (Apple Silicon)](https://github.com/kadspace/dtblkfix/releases/latest/download/DtBlkFix-macOS.pkg); see the [release](https://github.com/kadspace/dtblkfix/releases/latest) and the [changelog](CHANGELOG.md).
 
 DtBlkFx is Darrell Tam's FFT effect from 2005–2006: up to eight spectral effects in series, from harmonic filtering and pitch tracking to vocoding and contrast. There's still nothing quite like it, but a few things make it hard to use today. DtBlkFix fixes those and leaves the rest alone. It runs the same engine and sounds the same, and the original presets still work.
 
@@ -24,9 +24,11 @@ Apart from Sync, the audio is bit-identical to the original. That's the whole li
 
 ## Installing
 
-**Windows** 10 or later, 64-bit. Download `DtBlkFix.vst3` from the [latest release](https://github.com/kadspace/dtblkfix/releases/latest) and copy it into your VST3 folder, usually `C:\Program Files\Common Files\VST3`. Then rescan plugins in your DAW. It's one file with everything it needs inside, its licenses included. The first time it loads, it unpacks them to `%LOCALAPPDATA%\DtBlkFix\1.1.0`.
+**Windows** 10 or later, 64-bit. Download `DtBlkFix.vst3` from the [latest release](https://github.com/kadspace/dtblkfix/releases/latest) and copy it into your VST3 folder, usually `C:\Program Files\Common Files\VST3`. Then rescan plugins in your DAW. It's one file with everything it needs inside, its licenses included. The first time it loads, it unpacks them to `%LOCALAPPDATA%\DtBlkFix\1.1.1`.
 
-**macOS** 11 or later, on a Mac with Apple Silicon. Download `DtBlkFix-macOS.zip` from the [latest release](https://github.com/kadspace/dtblkfix/releases/latest), unzip it, and move `DtBlkFix.vst3` into `~/Library/Audio/Plug-Ins/VST3` (in Finder: Go, Go to Folder). The plugin isn't notarized by Apple, so macOS blocks a downloaded copy; run this once in Terminal, then rescan plugins in your DAW:
+**macOS** 11 or later, on a Mac with Apple Silicon. Download the installer, `DtBlkFix-macOS.pkg`, from the [latest release](https://github.com/kadspace/dtblkfix/releases/latest) and open it. DtBlkFix isn't notarized by Apple, so the first time macOS won't open it: go to System Settings, Privacy & Security, click Open Anyway next to DtBlkFix-macOS.pkg, and confirm. The installer puts the plugin in `~/Library/Audio/Plug-Ins/VST3`, with no admin password. Then rescan plugins in your DAW.
+
+If you'd rather install by hand, download `DtBlkFix-macOS.zip` instead, unzip it, move `DtBlkFix.vst3` into `~/Library/Audio/Plug-Ins/VST3` (in Finder: Go, Go to Folder), and run this once in Terminal so macOS lets it load:
 
 ```
 xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/DtBlkFix.vst3
@@ -46,7 +48,7 @@ Each row is an effect, run in order from the top. Click **+** below the last row
 
 Drag the bottom right corner (or the window's edge, if your DAW allows it) to scale the editor: it keeps its shape, and when you stop it redraws sharp and the window snaps to fit it. The gear at the top right opens the settings in place of the spectrograms: **Size** and **Skin** (Original, Dark or Warm). A change applies straight away; click the gear again to go back. The size and skin you pick last are used everywhere DtBlkFix opens, in every project; they're kept in `DtBlkFix\DtBlkFix.settings` in `%APPDATA%` (`~/Library/Application Support/DtBlkFix` on a Mac).
 
-To make a skin, copy the `stereo_*.png` files from `%LOCALAPPDATA%\DtBlkFix\1.1.0\dtblkfx` into a new folder in its `skins` folder, keep their sizes, and edit them. The folder's name is the skin's name. The Dark and Warm skins are made from the originals by [`tools/make_skins.py`](tools/make_skins.py).
+To make a skin, copy the `stereo_*.png` files from `%LOCALAPPDATA%\DtBlkFix\1.1.1\dtblkfx` into a new folder in its `skins` folder, keep their sizes, and edit them. The folder's name is the skin's name. The Dark and Warm skins are made from the originals by [`tools/make_skins.py`](tools/make_skins.py).
 
 ## Building
 

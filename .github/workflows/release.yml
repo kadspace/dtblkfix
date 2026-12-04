@@ -1,8 +1,8 @@
 name: release
 
-# a tag v<version> builds, tests and packages DtBlkFix and attaches the single-file plugin,
-# DtBlkFix.vst3, to a draft release, to be checked and published by hand; v<version>-<label>
-# (e.g. v1.1.0-beta.1) makes it a pre-release of that version
+# a tag v<version> builds, tests and packages DtBlkFix and attaches the single-file Windows plugin,
+# DtBlkFix.vst3, and the macOS installer and zip to a draft release, to be checked and published by
+# hand; v<version>-<label> (e.g. v1.1.0-beta.1) makes it a pre-release of that version
 
 on:
   push:
@@ -50,11 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -l dist/DtBlkFix.vst3 dist/DtBlkFix-macOS.zip
+          ls -l dist/DtBlkFix.vst3 dist/DtBlkFix-macOS.pkg dist/DtBlkFix-macOS.zip
           notes=$(awk -v v="## $RELEASE" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
           if [ -z "$notes" ]; then
             echo "no \"## $RELEASE\" section in CHANGELOG.md"
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" --draft $PRERELEASE --title "DtBlkFix $RELEASE" \
-            --notes "$notes" dist/DtBlkFix.vst3 dist/DtBlkFix-macOS.zip
+            --notes "$notes" dist/DtBlkFix.vst3 dist/DtBlkFix-macOS.pkg dist/DtBlkFix-macOS.zip
